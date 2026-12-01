@@ -7,6 +7,6 @@ __pycache__/
 .musicbrainz_contact
 backups/
 .quality_cache.json
-settings.json
+/settings.json
 settings.json.tmp
 .DS_Store
