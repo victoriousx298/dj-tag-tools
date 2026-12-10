@@ -141,6 +141,7 @@
 <aside id="side"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b id="sideName" style="word-break:break-all">Details</b><button id="sideClose" title="Collapse sidebar">Collapse ›</button></div><div id="sideBody"><p class="muted">Click a track to see all its tags, cover art and audio details here.</p></div></aside>
 
 <script src="/leaveguard.js"></script>
+<script src="/waveform.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const H = {"X-DJ-Tools": "1", "Content-Type": "application/json"};
@@ -181,6 +182,7 @@ async function scan() {
     S.q = true; stopAudio();
     S.plan_all = null; S.rows.forEach(r => { if (ACTIONABLE.includes(S.plan[r.id].action)) S.sel.add(r.id); });
     render(); pollBackground(id);
+    lastK = null; Waveform.prefetch(playable().slice(0, 5).map(n => `/api/convert/waveform?id=${S.job}&row=${n}`));   // first 5 tracks, in the background
   } catch (e) { showError(e.message); } finally { $("scan").disabled = false; $("progress").classList.add("hidden"); }
 }
 
@@ -349,14 +351,17 @@ $("rows").addEventListener("click", async e => {
 });
 
 // ---- audio player ------------------------------------------------------
-const A = $("audio"); let cur = null, dragging = false;
+const A = $("audio"); let cur = null, dragging = false, lastK = null;
 const playable = () => S.rows.filter(r => !r.error && !r.deleted && visible(r)).map(r => r.id);
-function stopAudio() { A.pause(); A.removeAttribute("src"); A.load(); cur = null; $("npTitle").textContent = "Press ▶ on a track to preview it"; $("npTime").textContent = "0:00 / 0:00"; $("scrub").value = 0; }
+function stopAudio() { A.pause(); A.removeAttribute("src"); A.load(); cur = null; $("npTitle").textContent = "Press ▶ on a track to preview it"; $("npTime").textContent = "0:00 / 0:00"; $("scrub").value = 0; Waveform.clear(); }
 function playRow(i) {
   if (!S.job) return;
   if (cur === i) { A.paused ? A.play().catch(() => {}) : A.pause(); return; }
   const r = S.rows[i]; if (!r) return;
   cur = i; A.src = `/api/convert/audio?id=${S.job}&row=${i}`; A.play().catch(() => {});
+  Waveform.load(`/api/convert/waveform?id=${S.job}&row=${i}`);
+  { const list = playable(), k = list.indexOf(i), down = lastK !== null && k === lastK + 1; lastK = k;   // stepping down: next 3 ahead; a jump: only the next one
+    Waveform.prefetch(list.slice(k + 1, k + (down ? 4 : 2)).map(n => `/api/convert/waveform?id=${S.job}&row=${n}`)); }
   $("npTitle").textContent = `${r.artist ? r.artist + " – " : ""}${r.title || r.name}`;
   markPlaying();
 }
@@ -376,10 +381,12 @@ A.onended = () => step(1);
 A.onerror = () => { if (cur !== null) $("npTitle").textContent = "Cannot play this file (moved, renamed or not readable)."; };
 A.ontimeupdate = A.onloadedmetadata = () => {
   if (!dragging && A.duration) $("scrub").value = Math.round(A.currentTime / A.duration * 1000);
+  Waveform.update();
   $("npTime").textContent = `${mmss(A.currentTime)} / ${mmss(A.duration)}`;
 };
 $("scrub").onpointerdown = () => dragging = true;
 $("scrub").onchange = $("scrub").onpointerup = () => dragging = false;
+Waveform.init($("scrub"), A);
 $("scrub").oninput = e => { if (A.duration) A.currentTime = e.target.value / 1000 * A.duration; };
 $("pPlay").onclick = () => cur === null ? step(1) : playRow(cur);
 $("pPrev").onclick = () => step(-1); $("pNext").onclick = () => step(1);

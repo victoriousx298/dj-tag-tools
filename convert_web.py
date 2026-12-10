@@ -153,7 +153,7 @@ def handle_get(h, u, q) -> bool:
     elif p == "/api/convert/job":
         job = JOBS.get(q.get("id", [""])[0])
         h._json(200, job.to_json()) if job else h._json(404, {"error": "unknown job"})
-    elif p in ("/api/convert/details", "/api/convert/cover", "/api/convert/audio"):
+    elif p in ("/api/convert/details", "/api/convert/cover", "/api/convert/audio", "/api/convert/waveform"):
         job = JOBS.get(q.get("id", [""])[0])
         try:
             i = int(q.get("row", ["-1"])[0])
@@ -166,6 +166,9 @@ def handle_get(h, u, q) -> bool:
         try:
             if p.endswith("audio"):
                 send_audio(h, str(path))
+            elif p.endswith("waveform"):
+                import waveform
+                h._json(200, {"peaks": waveform.get(path)}) if path.is_file() else h._json(404, {"error": "no audio"})
             elif p.endswith("details"):
                 h._json(200, ct.read_details(path))
             else:

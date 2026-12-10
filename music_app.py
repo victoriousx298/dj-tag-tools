@@ -41,6 +41,14 @@ function run(argv) {
     }
     return JSON.stringify({playlists: out});
   }
+  if (mode === "plgenres") {  // argv[1] = JSON list of playlist ids -> how many tracks of each genre field they hold, plus the library total
+    const want = JSON.parse(argv[1]), up = m.userPlaylists, uid = up.persistentID(), pos = {};
+    for (let i = 0; i < uid.length; i++) pos[uid[i]] = i;
+    const tally = g => { const c = {}; for (const x of g) c[x || ""] = (c[x || ""] || 0) + 1; return c; };
+    const pl = {};
+    for (const id of want) if (pos[id] !== undefined) pl[id] = tally(up[pos[id]].tracks.genre());
+    return JSON.stringify({lib: tally(m.libraryPlaylists[0].tracks.genre()), pl: pl});
+  }
   if (mode === "member") {  // argv[1] = track persistentID -> ids of every playlist holding it
     const hit = m.libraryPlaylists[0].tracks.whose({persistentID: argv[1]});
     if (!hit.length) throw new Error("track not found in Music");
@@ -92,11 +100,11 @@ function run(argv) {
   }
   const hours = parseFloat(argv[2] || "0");
   if (hours > 0) tr = tr.whose({dateAdded: {">": new Date(Date.now() - hours * 3600e3)}});  // filtered inside Music
-  const nm = tr.name(), ar = tr.artist(), lo = tr.location(), da = tr.dateAdded(), pid = tr.persistentID(), rt = tr.rating();
+  const nm = tr.name(), ar = tr.artist(), lo = tr.location(), da = tr.dateAdded(), pid = tr.persistentID(), rt = tr.rating(), gn = tr.genre();
   const out = [];
   for (let i = 0; i < nm.length; i++) {
     out.push({Name: nm[i] || "", Artist: ar[i] || "", Location: lo[i] ? String(lo[i]) : "",
-              Added: da[i] ? da[i].toISOString() : "", PersistentID: pid[i], Rating: rt[i] || 0});
+              Added: da[i] ? da[i].toISOString() : "", PersistentID: pid[i], Rating: rt[i] || 0, Genre: gn[i] || ""});
   }
   return JSON.stringify(out);
 }
@@ -172,6 +180,11 @@ def set_rating(track_id: str, stars: float) -> int:
 def playlist_tree() -> list[dict]:
     """All playlists and folders: [{id, name, parent ('' = top level), folder, add}], tree order is up to the caller."""
     return _osa("tree", timeout=600)["playlists"]
+
+
+def playlist_genres(playlist_ids: list[str]) -> dict:
+    """{'lib': {genre field: tracks}, 'pl': {playlist id: {genre field: tracks}}}: one pass over the given playlists."""
+    return _osa("plgenres", json.dumps(playlist_ids), timeout=900)
 
 
 def track_playlists(track_id: str) -> list[str]:

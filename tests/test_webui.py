@@ -200,6 +200,53 @@ class WebUiTests(unittest.TestCase):
             self.assertEqual((s, json.loads(b)["ids"]), (200, ["P"])); tp.assert_called_once_with("T1")
         webui.MUSIC_CACHE.pop("tree", None)
 
+    def test_backup_is_optional(self):
+        import tempfile, tagio
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.mp3"; f.write_bytes(b"x")
+            row = type("R", (), {"path": str(f), "result": ""})()
+            wrote = []
+            run = lambda bdir: tagio.apply_with_backup([row], bdir, lambda r: True, lambda r: wrote.append(1), lambda r: None, lambda r: "")
+            self.assertEqual(run(None), (1, 0)); self.assertEqual(list(Path(d).glob("bk*")), [])   # no backup
+            self.assertEqual(run(Path(d) / "bk"), (1, 0))
+            self.assertEqual((Path(d) / "bk" / "0001_a.mp3").read_bytes(), b"x"); self.assertTrue((Path(d) / "bk" / "manifest.csv").exists())
+            self.assertEqual(len(wrote), 2)
+
+    def test_playlist_suggestions_only_from_allowed_playlists(self):
+        import playlist_suggest as ps
+        tree = [{"id": "C", "name": "*Club", "parent": "", "folder": True, "add": False},
+                {"id": "M", "name": "Other", "parent": "", "folder": True, "add": False},
+                {"id": "F", "name": "Future Bass", "parent": "C", "folder": True, "add": False},
+                {"id": "A", "name": "*2 Drops", "parent": "F", "folder": False, "add": True},
+                {"id": "B", "name": "*2 Future Bass Pop", "parent": "C", "folder": False, "add": True},
+                {"id": "S", "name": "Smart Future Bass", "parent": "C", "folder": False, "add": False},      # smart playlist
+                {"id": "X", "name": "Future Bass outside", "parent": "M", "folder": False, "add": True}]     # wrong folder
+        ps.mark_allowed(tree)
+        self.assertEqual({p["id"] for p in tree if p["ok"]}, {"A", "B"})
+        raw = {"lib": {"Future Bass, Trap": 8, "Trap": 2}, "pl": {"A": {"Future Bass, Trap": 4}, "B": {"Future Bass, Trap": 1}, "S": {"Future Bass, Trap": 8}, "X": {"Future Bass, Trap": 8}}}
+        idx = ps.build_index(raw)
+        s = ps.suggest(idx, tree, "Future Bass")
+        self.assertEqual([(x["id"], x["why"], x["pct"]) for x in s], [("A", "learned", 50), ("B", "name", None)])   # B: too few tracks, found by name
+        self.assertEqual(ps.suggest(idx, tree, ""), [])
+        self.assertEqual([x["id"] for x in ps.suggest(None, tree, "Future Bass")], ["A", "B"])   # no index: names only (A via its folder)
+
+    def test_waveform_peaks(self):
+        import shutil, subprocess, tempfile, waveform
+        from pathlib import Path
+        if not waveform.ct.FFMPEG:
+            self.skipTest("ffmpeg not installed")
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "t.wav"
+            subprocess.run([waveform.ct.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", str(f)], check=True)
+            from unittest import mock
+            waveform._cache.clear()
+            p = waveform.get(f)
+            self.assertEqual(len(p), waveform.BINS); self.assertGreater(max(p), 200)
+            with mock.patch.object(waveform, "compute", side_effect=AssertionError("must come from memory")):
+                self.assertEqual(waveform.get(f), p)   # second call: memory, no new analysis
+            self.assertFalse(Path(waveform.__file__).with_name(".waveform_cache").exists())   # nothing is written to disk
+
 
 if __name__ == "__main__":
     unittest.main()

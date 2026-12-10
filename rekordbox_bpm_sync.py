@@ -454,6 +454,39 @@ def write_report(rows: list[Row], path: Path) -> None:
 # Writing
 # --------------------------------------------------------------------------
 
+class Backup:
+    """Copies each file into a NEW folder before it is changed (plus manifest.csv).
+    With base=None it does nothing, so writing without a backup uses the same code path."""
+
+    def __init__(self, base):
+        self.base, self.dir, self._mf, self._w = base, None, None, None
+
+    def __enter__(self):
+        if self.base is not None:
+            self.dir = make_backup_dir(Path(self.base))
+            print(f"\nBackups go to: {self.dir}")
+            self._mf = (self.dir / "manifest.csv").open("w", newline="", encoding="utf-8")
+            self._w = csv.writer(self._mf)
+            self._w.writerow(["backup_file", "original_path"])
+        return self
+
+    def __exit__(self, *exc):
+        if self._mf:
+            self._mf.close()
+
+    def save(self, src: Path, n: int) -> None:
+        if self.dir is None:
+            return
+        dst = self.dir / f"{n:04d}_{src.name}"
+        if dst.exists():
+            raise FileExistsError(f"backup already exists: {dst}")
+        shutil.copy2(src, dst)
+        if dst.stat().st_size != src.stat().st_size:
+            raise OSError("backup size mismatch; file not modified")
+        self._w.writerow([str(dst), str(src)])
+        self._mf.flush()
+
+
 def make_backup_dir(base: Path) -> Path:
     """Create a new backup dir; never reuse an existing one."""
     n = 0
@@ -466,29 +499,17 @@ def make_backup_dir(base: Path) -> Path:
             n += 1
 
 
-def apply_writes(rows: list[Row], backup_dir: Path) -> tuple[int, int]:
+def apply_writes(rows: list[Row], backup_dir: Optional[Path]) -> tuple[int, int]:
     todo = [r for r in rows if r.action == "UPDATE"]
     if not todo:
         print("\nNothing to write.")
         return 0, 0
-    backup_dir = make_backup_dir(backup_dir)
-    print(f"\nBackups go to: {backup_dir}")
-    manifest = backup_dir / "manifest.csv"
     ok = failed = 0
-    with manifest.open("w", newline="", encoding="utf-8") as mf:
-        mw = csv.writer(mf)
-        mw.writerow(["backup_file", "original_path"])
+    with Backup(backup_dir) as bk:
         for n, r in enumerate(todo, 1):
             src = Path(r.path)
-            dst = backup_dir / f"{n:04d}_{src.name}"
             try:
-                if dst.exists():
-                    raise FileExistsError(f"backup already exists: {dst}")
-                shutil.copy2(src, dst)
-                if dst.stat().st_size != src.stat().st_size:
-                    raise OSError("backup size mismatch; file not modified")
-                mw.writerow([str(dst), str(src)])
-                mf.flush()
+                bk.save(src, n)
                 write_bpm(src, r.bpm_text)
                 back, err = read_existing_bpm(src)
                 if err or back is None or parse_bpm(back) != parse_bpm(r.bpm_text):

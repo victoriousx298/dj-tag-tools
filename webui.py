@@ -30,6 +30,8 @@ import convert_web
 import genre_clean
 import genre_suggest as genre_tool
 import music_app
+import playlist_suggest
+import waveform
 import rekordbox_bpm_sync as bpm_tool
 import tag_cleanup as cleanup_tool
 import quality_tool
@@ -47,6 +49,18 @@ MAX_GENRES = genre_tool.MAX_GENRES
 JOBS: dict[str, "Job"] = {}
 JOBS_LOCK = threading.Lock()
 MUSIC_CACHE: dict = {}
+SUGG_LOCK = threading.Lock()
+
+
+def build_suggest_index(st: dict) -> None:
+    try:
+        if "tree" not in MUSIC_CACHE:
+            MUSIC_CACHE["tree"] = {"playlists": playlist_suggest.mark_allowed(music_app.playlist_tree())}
+        ids = [p["id"] for p in MUSIC_CACHE["tree"]["playlists"] if p.get("ok")]
+        st["index"] = playlist_suggest.build_index(music_app.playlist_genres(ids))
+        st["state"] = "ready"
+    except BaseException as e:   # SystemExit comes from music_app on failure
+        st["error"], st["state"] = str(getattr(e, "code", None) or e)[:300], "error"
 GENRE_ROWS: dict = {}  # last genre scan of the Music library (genre cleanup page)
 GENRES_PAGE = ROOT / "web" / "genres.html"
 
@@ -151,7 +165,7 @@ class Job:
                     wait[kind] = "waiting" if obj is None else "working"
             row["wait"] = wait
             if self.from_music and e.get("PersistentID"):
-                row["pid"], row["rating"] = e["PersistentID"], e.get("Rating", 0)
+                row["pid"], row["rating"], row["gtag"] = e["PersistentID"], e.get("Rating", 0), e.get("Genre", "")
             row["quality"] = self.quality.get(i + 1)
             row["ext"], row["seconds"] = media_info(row["path"])
             if b and self.want_bpm:
@@ -252,7 +266,7 @@ def _editable_mp3(path) -> bool:
 def parse_selection(job: Job, sel: dict) -> dict:
     """Validate what the page sends; raise ValueError for anything not allowed."""
     ints = lambda v: {int(x) for x in v}
-    out = {"bpm": set(), "year": set(), "genre": {}, "cleanup": {}, "bpm_set": {}, "year_set": {}}
+    out = {"bpm": set(), "year": set(), "genre": {}, "cleanup": {}, "bpm_set": {}, "year_set": {}, "backup": sel.get("backup") is True}
     n = len(job.entries)
     try:
         out["bpm"] = ints(sel.get("bpm", [])) if job.want_bpm else set()
@@ -305,7 +319,8 @@ def run_apply(job: Job, s: dict) -> None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         safe = re.sub(r"[^\w.-]+", "_", Path(job.name).stem)[:40] or "playlist"
         base = BACKUP_ROOT / f"{safe}_{stamp}"
-        job.backup_dir = str(base)
+        job.backup_dir = str(base) if s["backup"] else ""   # backups only when "add backup" was ticked
+        bk = lambda name: base / name if s["backup"] else None
         if job.want_bpm:
             for r in job.bpm_rows:
                 if r.index in s["bpm_set"]:
@@ -331,13 +346,13 @@ def run_apply(job: Job, s: dict) -> None:
                     r.action, r.detail = "SKIP", "deselected"
         steps = []
         if job.want_cleanup:
-            steps.append(("Writing tag cleanup…", lambda: cleanup_tool.apply_writes(job.clean_rows, base / "cleanup")))
+            steps.append(("Writing tag cleanup…", lambda: cleanup_tool.apply_writes(job.clean_rows, bk("cleanup"))))
         if job.want_bpm:
-            steps.append(("Writing BPM tags…", lambda: bpm_tool.apply_writes(job.bpm_rows, base / "bpm")))
+            steps.append(("Writing BPM tags…", lambda: bpm_tool.apply_writes(job.bpm_rows, bk("bpm"))))
         if job.want_year:
-            steps.append(("Writing years…", lambda: year_tool.apply_writes(job.year_rows, base / "year")))
+            steps.append(("Writing years…", lambda: year_tool.apply_writes(job.year_rows, bk("year"))))
         if job.want_genre:
-            steps.append(("Writing genres…", lambda: genre_tool.apply_writes(job.genre_rows, base / "genre")))
+            steps.append(("Writing genres…", lambda: genre_tool.apply_writes(job.genre_rows, bk("genre"))))
         for msg, fn in steps:
             job.message = msg
             fn()
@@ -407,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"error": str(e.code)})
             except Exception as e:
                 return self._json(500, {"error": f"{type(e).__name__}: {e}"})
-        if u.path in ("/leaveguard.js", "/genrebox.js"):
+        if u.path in ("/leaveguard.js", "/genrebox.js", "/waveform.js"):
             return self._send(200, (ROOT / "web" / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path == "/api/genretool/names":  # genres used in the Music library (for the genre dropdowns); read once, then cached
             try:
@@ -431,10 +446,18 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/music/tree":  # folders + playlists; slow the first time (~20 s), then cached
             try:
                 if parse_qs(u.query).get("refresh") or "tree" not in MUSIC_CACHE:
-                    MUSIC_CACHE["tree"] = {"playlists": music_app.playlist_tree()}
+                    MUSIC_CACHE["tree"] = {"playlists": playlist_suggest.mark_allowed(music_app.playlist_tree())}
+                    MUSIC_CACHE.pop("sugg", None)
                 return self._json(200, MUSIC_CACHE["tree"])
             except Exception as e:
                 return self._json(500, {"error": str(e)[:300]})
+        if u.path == "/api/music/suggest-index":  # learns which genres you keep in which playlists (about a minute, once); the page polls this
+            with SUGG_LOCK:
+                st = MUSIC_CACHE.get("sugg")
+                if st is None or (parse_qs(u.query).get("refresh") and st["state"] != "building"):
+                    st = MUSIC_CACHE["sugg"] = {"state": "building", "index": None, "error": ""}
+                    threading.Thread(target=build_suggest_index, args=(st,), daemon=True).start()
+            return self._json(200, {"state": st["state"], "error": st["error"]})
         if u.path == "/api/music/membership":  # which playlists already hold this track
             try:
                 return self._json(200, {"ids": music_app.track_playlists(parse_qs(u.query).get("track", [""])[0])})
@@ -472,6 +495,20 @@ class Handler(BaseHTTPRequestHandler):
             if not path or not path.lower().endswith(".mp3"):
                 return self._json(404, {"error": "no audio"})
             return convert_web.send_audio(self, path)
+        if u.path == "/api/waveform":  # peaks of one of this job's MP3s; computed on request, cached on disk
+            q = parse_qs(u.query)
+            job = JOBS.get(q.get("id", [""])[0])
+            try:
+                idx = int(q.get("row", ["0"])[0])
+                path = job.rows_json()[idx - 1]["path"] if job and 1 <= idx <= len(job.entries) else None
+            except (ValueError, IndexError):
+                path = None
+            if not path or not os.path.isfile(path):
+                return self._json(404, {"error": "no audio"})
+            try:
+                return self._json(200, {"peaks": waveform.get(path)})
+            except Exception as e:
+                return self._json(500, {"error": str(e)[:200]})
         if u.path == "/api/job":
             job = JOBS.get(parse_qs(u.query).get("id", [""])[0])
             return self._json(200, job.to_json()) if job else self._json(404, {"error": "unknown job"})
@@ -525,6 +562,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         if convert_web.handle_post(self, u, q, body):
             return
+        if u.path == "/api/music/suggest":  # {rows: [{pid, genres}]} -> {suggestions: {pid: [...]}}; needs the index from suggest-index
+            st = MUSIC_CACHE.get("sugg")
+            if not st or st["state"] != "ready" or "tree" not in MUSIC_CACHE:
+                return self._json(409, {"error": "suggestions are not ready yet"})
+            try:
+                rows = json.loads(body or b"{}")["rows"]
+                tree = MUSIC_CACHE["tree"]["playlists"]
+                return self._json(200, {"suggestions": {r["pid"]: playlist_suggest.suggest(st["index"], tree, r.get("genres", "")) for r in rows}})
+            except (ValueError, KeyError, TypeError):
+                return self._json(400, {"error": "bad request"})
         if u.path in ("/api/music/rating", "/api/music/addtoplaylist"):
             try:
                 d = json.loads(body or b"{}")
