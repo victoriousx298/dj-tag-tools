@@ -74,7 +74,7 @@
   .cb.on { background:var(--accent); border-color:var(--accent); color:#fff; } .cb.in { background:var(--okbg); border-color:var(--ok); color:var(--ok); }
   .tag { font-size:11px; padding:1px 7px; border-radius:10px; background:var(--okbg); color:var(--ok); white-space:nowrap; }
   .pfoot { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
-  .plcell { min-width:230px; } .plchips { display:flex; flex-wrap:wrap; gap:3px; margin-bottom:3px; }
+  .plcell { min-width:420px; } .plchips { display:flex; flex-wrap:wrap; gap:3px; margin-bottom:3px; }
   .chip.g { font-size:11.5px; padding:1px 7px; border-radius:10px; background:var(--okbg); color:var(--ok); max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .chip.g.smart { background:var(--keepbg); color:var(--muted); font-style:italic; }
   .work { animation:pulse 1.1s ease-in-out infinite; } @keyframes pulse { 50% { opacity:.35; } }
@@ -98,7 +98,7 @@
   .tg.mb.diff { color:var(--warn); border-color:var(--warn); }
   .tag-label { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-right:4px; }
   .mbrow { margin-top:3px; }
-  td.fit { white-space:nowrap; width:1%; }   /* BPM and Year: just wide enough for checkbox + chips on one line */
+  td.fit, th.fit { white-space:nowrap; width:1px; }   /* shrink to the content; the leftover width goes to Track */ .dur { font-weight:400; color:var(--muted); margin-left:2px; white-space:nowrap; } .dur.tg { color:inherit; }   /* BPM and Year: just wide enough for checkbox + chips on one line */
   /* audio player */
   .player { position:sticky; top:0; z-index:5; display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:var(--card);
             border:1px solid var(--line); border-radius:12px; padding:8px 12px; margin-bottom:12px; box-shadow:0 4px 16px rgba(0,0,0,.1); }
@@ -185,7 +185,7 @@
         <button id="csv">Download CSV</button>
         <span class="muted" id="qNote"></span>
       </div>
-      <table><thead><tr><th>#</th><th>Track</th><th data-col="quality" title="Frequency cutoff of the audio, like read from a Spek spectrogram. Low = poor-quality source.">Quality</th><th data-col="length" title="Track length. Amber = shorter than 1 minute or longer than 10 minutes.">Length</th><th data-col="rating" title="Your star rating in the Music app. Click a star (left half = half star); click the same star again to clear.">Rating</th><th data-col="plist" style="min-width:230px">Playlists</th><th data-col="bpm">BPM</th><th data-col="year">Year</th><th data-col="genre">Genres</th><th data-col="cleanup">Cleanup</th></tr></thead><tbody id="rows"></tbody></table>
+      <table><thead><tr><th>#</th><th>Track</th><th data-col="quality" title="Frequency cutoff of the audio, like read from a Spek spectrogram. Low = poor-quality source.">Quality</th><th data-col="rating" class="fit" title="Your star rating in the Music app. Click a star (left half = half star); click the same star again to clear.">Rating</th><th data-col="plist" style="min-width:420px">Playlists</th><th data-col="bpm" class="fit">BPM</th><th data-col="year">Year</th><th data-col="genre">Genres</th><th data-col="cleanup">Cleanup</th></tr></thead><tbody id="rows"></tbody></table>
     </div>
     <div class="apply" id="applyBar"><span id="applyText"></span><button class="primary" id="apply">Write changes</button></div>
   </div>
@@ -369,14 +369,14 @@ function render() {
     if (needle && ![r.artist, r.title, gtext].join(" ").toLowerCase().includes(needle)) continue;
     const play = r.path ? el("button", {class: "play", title: "Preview this track"}, "▶") : null;
     if (play) { play.dataset.row = r.index; play.onclick = () => playRow(r.index); visible.push(r.index); }
-    const tr = el("tr", {}, el("td", {class: "n"}, r.index), el("td", {class: "track"}, el("b", {}, play, r.title || "(untitled)"), el("span", {}, r.artist || "")));
+    const tr = el("tr", {}, el("td", {class: "n"}, r.index), el("td", {class: "track"}, el("b", {}, play, r.title || "(untitled)", lenTag(r)), el("span", {}, r.artist || "")));
     tr.dataset.row = r.index;
     const fl = flagReasons(r.ext, r.seconds);   // length out of range or not an mp3
     if (fl.length) { tr.classList.add("flag"); tr.children[1].append(el("em", {class: "flagb", title: "Check this track: " + fl.join(", ")}, "⚠ " + fl.join(" · "))); }
-    { const lt = el("td", {class: "fit"}); lt.dataset.len = 1; tr.children[1].after(lt); fillLength(lt, r);
+    { const t1 = tr.children[1];
       if (W.rating && r.pid) { const rt = el("td", {class: "fit"}); fillStars(rt, r); const pt = el("td", {class: "plcell"}); plCell(pt, r); memTds.push([pt, r]);
-        lt.after(rt); rt.after(pt); }
-      else if (W.rating) { const rt = el("td", {class: "fit"}, el("span", {class: "muted"}, "–")); lt.after(rt); rt.after(el("td", {class: "fit"})); } }
+        t1.after(rt); rt.after(pt); }
+      else if (W.rating) { const rt = el("td", {class: "fit"}, el("span", {class: "muted"}, "–")); t1.after(rt); rt.after(el("td", {class: "plcell"})); } }
     if (W.quality) { const qtd = el("td", {class: "q"}); qtd.dataset.row = r.index; tr.children[1].after(qtd); fillQuality(qtd, r); }
     const w = r.wait || {};   // live status: "waiting" / "working" while the analysis is still running
     if (W.bpm) tr.append(el("td", {class: "fit"}, r.bpm && !w.bpm ? bpmCell(r, locked) : pendCell(w.bpm)));
@@ -434,8 +434,9 @@ const pendingBox = (checked, onoff) => { const c = el("input", {type: "checkbox"
 // Confirmed by MusicBrainz = only the green dashed chip. Cleared 1970 = only the struck-through amber dashed chip.
 const mmss = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
 const lenOut = s => s > 0 && (s < 60 || s > 600);
-function fillLength(td, r) {
-  td.replaceChildren(r.seconds > 0 ? el("span", {class: lenOut(r.seconds) ? "tg replaced" : "", title: lenOut(r.seconds) ? "Shorter than 1 minute or longer than 10 minutes: check this track" : ""}, mmss(r.seconds)) : el("span", {class: "muted"}, "–"));
+function lenTag(r) {   // "(6:00)" behind the title; amber when shorter than 1 or longer than 10 minutes
+  if (!(r.seconds > 0)) return "";
+  return el("span", {class: "dur" + (lenOut(r.seconds) ? " tg replaced" : ""), title: lenOut(r.seconds) ? "Shorter than 1 minute or longer than 10 minutes: check this track" : "Track length"}, ` (${mmss(r.seconds)})`);
 }
 function flagReasons(ext, secs) {
   const out = [];
@@ -467,6 +468,9 @@ function loadTree() {
   return treeP || (treeP = fetch("/api/music/tree").then(r => r.json().then(j => r.ok ? j : Promise.reject(new Error(j.error || "could not read the playlists")))).then(j => {
     tree = j.playlists; treeById = {}; treeKids = {};
     for (const p of tree) treeById[p.id] = p;
+    const FOLDERS = ["*club", "*mobile dj & charts"];   // only playlists inside these folders are offered
+    const inFolder = p => { for (let q = treeById[p.parent]; q; q = treeById[q.parent]) if (q.folder && FOLDERS.includes(q.name.trim().toLowerCase())) return true; return false; };
+    for (const p of tree) if (!p.folder) p.add = p.add && inFolder(p);   // smart playlists already have add = false
     for (const p of tree) { const k = treeById[p.parent] ? p.parent : ""; (treeKids[k] = treeKids[k] || []).push(p); }
     for (const k in treeKids) treeKids[k].sort((a, b) => (b.folder - a.folder) || a.name.localeCompare(b.name, undefined, {sensitivity: "base", numeric: true}));
     return tree;
@@ -480,10 +484,10 @@ function plCell(td, r) {
   btn.onclick = e => { e.stopPropagation(); openPicker(btn, r, td); };
   const chips = el("div", {class: "plchips"});
   if (r.inPl) {
-    const mine = r.inPl.map(id => treeById[id]).filter(p => p && !p.folder).sort((a, b) => b.add - a.add || a.name.localeCompare(b.name));
+    const mine = r.inPl.map(id => treeById[id]).filter(p => p && p.add).sort((a, b) => a.name.localeCompare(b.name));
     for (const p of mine.slice(0, 4)) chips.append(el("span", {class: "chip g" + (p.add ? "" : " smart"), title: plPath(p).join(" / ") + (p.add ? "" : " (smart playlist, fills itself)")}, p.name));
     if (mine.length > 4) chips.append(el("span", {class: "chip g more", title: mine.slice(4).map(p => plPath(p).join(" / ")).join("\n")}, "+" + (mine.length - 4)));
-    if (!mine.length) chips.append(el("span", {class: "muted", style: "font-size:12px"}, "in no playlist"));
+    if (!mine.length) chips.append(el("span", {class: "muted", style: "font-size:12px"}, "not in a club playlist"));
   } else chips.append(el("span", {class: "muted", style: "font-size:12px"}, tree ? "…" : ""));
   td.replaceChildren(chips, btn);
 }
@@ -627,7 +631,7 @@ function bpmCell(r, locked) {
     return out;
   }
   if (na) { put(out, tg("na", "N/A", "Rekordbox BPM missing, zero or invalid")); return out; }
-  put(out, el("span", {class: "skip"}, x.rb || "–"), " ", el("span", {class: "muted"}, x.detail));
+  put(out, el("span", {class: "skip", title: x.detail || ""}, x.rb || "–"));   // the reason is the tooltip, so the column stays narrow
   return out;
 }
 
