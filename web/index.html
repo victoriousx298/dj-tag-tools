@@ -65,9 +65,18 @@
   .stars { white-space:nowrap; letter-spacing:1px; font-size:17px; user-select:none; } .star { cursor:pointer; color:var(--line); }
   .star.on { color:#e8a200; } .star.half { background:linear-gradient(90deg,#e8a200 50%,var(--line) 50%); -webkit-background-clip:text; background-clip:text; color:transparent; }
   .stars:hover .star { filter:brightness(.9); } button.padd { padding:3px 9px; font-size:12.5px; white-space:nowrap; }
-  .picker { position:fixed; z-index:150; width:330px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; box-shadow:0 8px 28px rgba(0,0,0,.28); }
-  .picker input { width:100%; margin-bottom:6px; } .picker .plist { max-height:260px; overflow:auto; } .pl { padding:5px 8px; border-radius:6px; cursor:pointer; font-size:13px; }
-  .pl:hover { background:var(--keepbg); } .pl.rec::before { content:"★ "; color:var(--muted); }
+  .picker { position:fixed; z-index:150; width:430px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; box-shadow:0 8px 28px rgba(0,0,0,.28); }
+  .picker input { width:100%; margin-bottom:6px; } .picker .plist { max-height:340px; overflow:auto; }
+  .tr { display:flex; align-items:center; gap:6px; padding:4px 6px; border-radius:6px; cursor:pointer; font-size:13px; }
+  .tr:hover { background:var(--keepbg); } .tr.in { color:var(--muted); cursor:default; } .tr .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tr .f { color:var(--muted); font-size:11.5px; } .tr.fold { font-weight:600; }
+  .cb { width:14px; height:14px; border:1px solid var(--line); border-radius:3px; flex:none; display:inline-flex; align-items:center; justify-content:center; font-size:11px; }
+  .cb.on { background:var(--accent); border-color:var(--accent); color:#fff; } .cb.in { background:var(--okbg); border-color:var(--ok); color:var(--ok); }
+  .tag { font-size:11px; padding:1px 7px; border-radius:10px; background:var(--okbg); color:var(--ok); white-space:nowrap; }
+  .pfoot { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
+  .plcell { min-width:230px; } .plchips { display:flex; flex-wrap:wrap; gap:3px; margin-bottom:3px; }
+  .chip.g { font-size:11.5px; padding:1px 7px; border-radius:10px; background:var(--okbg); color:var(--ok); max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chip.g.smart { background:var(--keepbg); color:var(--muted); font-style:italic; }
   .work { animation:pulse 1.1s ease-in-out infinite; } @keyframes pulse { 50% { opacity:.35; } }
   .tg { display:inline-block; padding:1px 8px; border-radius:6px; font-size:13px; margin:1px 4px 1px 0; border:1.5px solid transparent; }
   .tg.kept { background:var(--graybg); color:var(--gray); border-color:var(--gray); }
@@ -176,7 +185,7 @@
         <button id="csv">Download CSV</button>
         <span class="muted" id="qNote"></span>
       </div>
-      <table><thead><tr><th>#</th><th>Track</th><th data-col="quality" title="Frequency cutoff of the audio, like read from a Spek spectrogram. Low = poor-quality source.">Quality</th><th data-col="length" title="Track length. Amber = shorter than 1 minute or longer than 10 minutes.">Length</th><th data-col="rating" title="Your star rating in the Music app. Click a star (left half = half star); click the same star again to clear.">Rating</th><th data-col="plist">Playlist</th><th data-col="bpm">BPM</th><th data-col="year">Year</th><th data-col="genre">Genres</th><th data-col="cleanup">Cleanup</th></tr></thead><tbody id="rows"></tbody></table>
+      <table><thead><tr><th>#</th><th>Track</th><th data-col="quality" title="Frequency cutoff of the audio, like read from a Spek spectrogram. Low = poor-quality source.">Quality</th><th data-col="length" title="Track length. Amber = shorter than 1 minute or longer than 10 minutes.">Length</th><th data-col="rating" title="Your star rating in the Music app. Click a star (left half = half star); click the same star again to clear.">Rating</th><th data-col="plist" style="min-width:230px">Playlists</th><th data-col="bpm">BPM</th><th data-col="year">Year</th><th data-col="genre">Genres</th><th data-col="cleanup">Cleanup</th></tr></thead><tbody id="rows"></tbody></table>
     </div>
     <div class="apply" id="applyBar"><span id="applyText"></span><button class="primary" id="apply">Write changes</button></div>
   </div>
@@ -336,7 +345,7 @@ const onCount = idx => (S.cards[idx] || []).filter(c => c.on).length;
 /* ---- render ---- */
 function render() {
   $("results").classList.remove("hidden");
-  const rows = data.rows, W = data.want, locked = data.state !== "ready";
+  const rows = data.rows, W = data.want, locked = data.state !== "ready", memTds = [];
   document.querySelectorAll("th[data-col]").forEach(th => th.classList.toggle("hidden", !W[th.dataset.col]));
   const cnt = f => rows.filter(f).length, chips = [["Tracks", rows.length]];
   if (W.bpm) chips.push(["Matched in Rekordbox", cnt(r => r.bpm && r.bpm.match === "matched")], ["BPM to write", cnt(r => r.bpm && r.bpm.action === "UPDATE")]);
@@ -365,8 +374,8 @@ function render() {
     const fl = flagReasons(r.ext, r.seconds);   // length out of range or not an mp3
     if (fl.length) { tr.classList.add("flag"); tr.children[1].append(el("em", {class: "flagb", title: "Check this track: " + fl.join(", ")}, "⚠ " + fl.join(" · "))); }
     { const lt = el("td", {class: "fit"}); lt.dataset.len = 1; tr.children[1].after(lt); fillLength(lt, r);
-      if (W.rating && r.pid) { const rt = el("td", {class: "fit"}); fillStars(rt, r); const pt = el("td", {class: "fit"}, el("button", {class: "padd", title: "Add this track to a Music playlist"}, "＋ Playlist"));
-        pt.firstChild.onclick = e => { e.stopPropagation(); openPicker(pt.firstChild, r); }; lt.after(rt); rt.after(pt); }
+      if (W.rating && r.pid) { const rt = el("td", {class: "fit"}); fillStars(rt, r); const pt = el("td", {class: "plcell"}); plCell(pt, r); memTds.push([pt, r]);
+        lt.after(rt); rt.after(pt); }
       else if (W.rating) { const rt = el("td", {class: "fit"}, el("span", {class: "muted"}, "–")); lt.after(rt); rt.after(el("td", {class: "fit"})); } }
     if (W.quality) { const qtd = el("td", {class: "q"}); qtd.dataset.row = r.index; tr.children[1].after(qtd); fillQuality(qtd, r); }
     const w = r.wait || {};   // live status: "waiting" / "working" while the analysis is still running
@@ -380,6 +389,7 @@ function render() {
   markPlaying();
   updateApply();
   updateQuality();
+  if (memTds.length) queueMembership(memTds);
 }
 
 // Frequency cutoff: ≥20 kHz fine (green), 18–20 amber, below 18 kHz red (typical of 128 kbps or upsampled files)
@@ -451,40 +461,100 @@ async function rate(td, r, stars) {
     r.rating = j.rating; fillStars(td, r); flash(`${r.artist ? r.artist + " – " : ""}${r.title}: ${r.rating ? r.rating / 20 + " ★" : "rating cleared"}`);
   } catch (e) { showError("Could not set the rating: " + e.message); }
 }
-/* ---- add a track to a Music playlist ---- */
-let plCache, picker = null;
-const plList = () => plCache || (plCache = fetch("/api/music/playlists").then(r => r.ok ? r.json() : Promise.reject(new Error("could not read the playlists"))).then(j => j.playlists.filter(p => p.add)));
-const recentPl = () => { try { return JSON.parse(localStorage.getItem("djrecentpl") || "[]"); } catch { return []; } };
+/* ---- Music playlists: folder tree, membership chips, add to several at once ---- */
+let treeP = null, tree = null, treeKids = {}, treeById = {}, picker = null;
+function loadTree() {
+  return treeP || (treeP = fetch("/api/music/tree").then(r => r.json().then(j => r.ok ? j : Promise.reject(new Error(j.error || "could not read the playlists")))).then(j => {
+    tree = j.playlists; treeById = {}; treeKids = {};
+    for (const p of tree) treeById[p.id] = p;
+    for (const p of tree) { const k = treeById[p.parent] ? p.parent : ""; (treeKids[k] = treeKids[k] || []).push(p); }
+    for (const k in treeKids) treeKids[k].sort((a, b) => (b.folder - a.folder) || a.name.localeCompare(b.name, undefined, {sensitivity: "base", numeric: true}));
+    return tree;
+  }).catch(e => { treeP = null; throw e; }));
+}
+const plPath = p => { const o = []; for (let q = p; q; q = treeById[q.parent]) o.unshift(q.name); return o; };
+const treeFor = r => r.pid ? fetch("/api/music/membership?track=" + encodeURIComponent(r.pid)).then(x => x.json().then(j => x.ok ? j.ids : Promise.reject(new Error(j.error)))) : Promise.resolve([]);
+/* the Playlist cell: chips of the playlists the track is already in + the button */
+function plCell(td, r) {
+  const btn = el("button", {class: "padd", title: "Add this track to Music playlists"}, "＋ Playlist");
+  btn.onclick = e => { e.stopPropagation(); openPicker(btn, r, td); };
+  const chips = el("div", {class: "plchips"});
+  if (r.inPl) {
+    const mine = r.inPl.map(id => treeById[id]).filter(p => p && !p.folder).sort((a, b) => b.add - a.add || a.name.localeCompare(b.name));
+    for (const p of mine.slice(0, 4)) chips.append(el("span", {class: "chip g" + (p.add ? "" : " smart"), title: plPath(p).join(" / ") + (p.add ? "" : " (smart playlist, fills itself)")}, p.name));
+    if (mine.length > 4) chips.append(el("span", {class: "chip g more", title: mine.slice(4).map(p => plPath(p).join(" / ")).join("\n")}, "+" + (mine.length - 4)));
+    if (!mine.length) chips.append(el("span", {class: "muted", style: "font-size:12px"}, "in no playlist"));
+  } else chips.append(el("span", {class: "muted", style: "font-size:12px"}, tree ? "…" : ""));
+  td.replaceChildren(chips, btn);
+}
+/* membership for the visible rows is read in the background, two at a time, once the tree is known */
+let memQ = [], memBusy = 0;
+function queueMembership(tds) {
+  loadTree().then(() => { memQ = tds.slice(); pumpMembership(); }).catch(() => {});
+}
+function pumpMembership() {
+  while (memBusy < 2 && memQ.length) {
+    const [td, r] = memQ.shift(); if (r.inPl) continue; memBusy++;
+    treeFor(r).then(ids => { r.inPl = ids; if (td.isConnected) plCell(td, r); }).catch(() => { r.inPl = []; }).finally(() => { memBusy--; pumpMembership(); });
+  }
+}
 function closePicker() { if (picker) { picker.remove(); picker = null; } }
-async function openPicker(btn, r) {
+async function openPicker(btn, r, td) {
   closePicker();
   picker = el("div", {class: "picker"});
-  const inp = el("input", {type: "search", placeholder: "Find a playlist…"}), list = el("div", {class: "plist"});
-  picker.append(el("div", {class: "muted", style: "margin-bottom:6px"}, `Add “${r.title}” to:`), inp, list);
+  const inp = el("input", {type: "search", placeholder: "Find a playlist…"}), list = el("div", {class: "plist"}), foot = el("div", {class: "pfoot"});
+  const go = el("button", {class: "btn-go"}, "Add"), note = el("span", {class: "muted", style: "font-size:12px"});
+  foot.append(note, go);
+  picker.append(el("div", {class: "muted", style: "margin-bottom:6px"}, `Add “${r.title}” to:`), inp, list, foot);
   document.body.append(picker);
-  const b = btn.getBoundingClientRect(); picker.style.top = Math.min(b.bottom + 4, innerHeight - 340) + "px"; picker.style.left = Math.max(8, Math.min(b.left, innerWidth - 340)) + "px";
-  inp.focus(); list.textContent = "Loading…";
-  let all; try { all = await plList(); } catch (e) { list.textContent = e.message; return; }
+  const b = btn.getBoundingClientRect(); picker.style.top = Math.max(8, Math.min(b.bottom + 4, innerHeight - 470)) + "px"; picker.style.left = Math.max(8, Math.min(b.left, innerWidth - 440)) + "px";
+  inp.focus(); list.textContent = tree ? "Loading…" : "Reading your playlists and folders from Music (about 20 seconds the first time)…";
+  try { await loadTree(); if (!r.inPl) r.inPl = await treeFor(r); } catch (e) { list.textContent = "Could not read the playlists: " + e.message; return; }
+  if (!picker) return;
+  const have = new Set(r.inPl), pick = new Set(), open = new Set(), tid = id => id;
+  const inCount = f => { let n = 0, t = 0; (function w(p) { for (const c of treeKids[p.id] || []) { if (c.folder) w(c); else if (c.add) { t++; if (have.has(c.id)) n++; } } })(f); return [n, t]; };
+  const matches = (p, q) => p.folder ? (treeKids[p.id] || []).some(c => matches(c, q)) : p.add && p.name.toLowerCase().includes(q);
   const draw = () => {
-    const q = inp.value.trim().toLowerCase(), rec = recentPl();
-    let items = all.filter(p => !q || p.name.toLowerCase().includes(q));
-    if (!q) items = [...rec.map(id => all.find(p => p.id === id)).filter(Boolean), ...items.filter(p => !rec.includes(p.id))];
-    list.replaceChildren(...items.slice(0, 60).map((p, i) => el("div", {class: "pl" + (!q && i < rec.length ? " rec" : ""), title: !q && i < rec.length ? "recently used" : ""}, p.name)));
-    [...list.children].forEach((d, i) => d.onclick = () => add(items[i]));
-    if (!items.length) list.textContent = "No matching playlist.";
+    const q = inp.value.trim().toLowerCase(), rows = [];
+    (function walk(parentId, depth) {
+      for (const p of treeKids[parentId] || []) {
+        if (q ? !(p.folder ? matches(p, q) : (p.add && p.name.toLowerCase().includes(q))) : (!p.folder && !p.add)) continue;
+        if (p.folder) {
+          const [n, t] = inCount(p), isOpen = q || open.has(p.id);
+          if (!t) continue;
+          const d = el("div", {class: "tr fold"}, el("i", {class: "ti ti-chevron-" + (isOpen ? "down" : "right")}), el("i", {class: "ti ti-folder"}), el("span", {class: "nm"}, p.name), el("span", {class: "f"}, `${n} of ${t}`));
+          d.style.paddingLeft = 6 + depth * 18 + "px";
+          d.onclick = () => { open.has(p.id) ? open.delete(p.id) : open.add(p.id); draw(); };
+          rows.push(d); if (isOpen) walk(p.id, depth + 1);
+        } else {
+          const inn = have.has(p.id), on = pick.has(p.id);
+          const d = el("div", {class: "tr" + (inn ? " in" : "")}, el("span", {class: "cb" + (inn ? " in" : on ? " on" : "")}, inn || on ? "✓" : ""), el("span", {class: "nm"}, p.name), inn ? el("span", {class: "tag"}, "already in") : "");
+          d.style.paddingLeft = 6 + (depth + 1) * 18 - 8 + "px"; d.title = plPath(p).join(" / ");
+          d.onclick = () => { if (inn) return; on ? pick.delete(p.id) : pick.add(p.id); draw(); };
+          rows.push(d);
+        }
+      }
+    })("", 0);
+    list.replaceChildren(...(rows.length ? rows : [el("div", {class: "muted", style: "padding:6px"}, "No matching playlist.")]));
+    go.textContent = pick.size ? `Add to ${pick.size} playlist${pick.size > 1 ? "s" : ""}` : "Add";
+    note.textContent = pick.size ? `${pick.size} new selected` : "Tick the playlists to add to";
   };
-  const add = async p => {
-    closePicker();
-    try {
-      const x = await fetch("/api/music/addtoplaylist", {method: "POST", headers: {...H, "Content-Type": "application/json"}, body: JSON.stringify({track: r.pid, playlist: p.id})});
-      const j = await x.json(); if (!x.ok) throw new Error(j.error);
-      localStorage.setItem("djrecentpl", JSON.stringify([p.id, ...recentPl().filter(id => id !== p.id)].slice(0, 5)));
-      btn.textContent = j.status === "added" ? "✓ added" : "✓ already in it"; btn.title = `${j.status === "added" ? "Added to" : "Already in"} “${p.name}”`;
-      flash(`${j.status === "added" ? "Added" : "Already in"} “${p.name}”: ${r.title}`);
-    } catch (e) { showError("Could not add to the playlist: " + e.message); }
+  const done = async () => {
+    if (!pick.size) { note.textContent = "Tick at least one playlist first"; return; }
+    go.disabled = true; let ok = 0, bad = [];
+    for (const id of pick) {
+      try {
+        const x = await fetch("/api/music/addtoplaylist", {method: "POST", headers: {...H, "Content-Type": "application/json"}, body: JSON.stringify({track: r.pid, playlist: id})});
+        const j = await x.json(); if (!x.ok) throw new Error(j.error); ok++; if (!r.inPl.includes(id)) r.inPl.push(id);
+      } catch (e) { bad.push(treeById[id].name + ": " + e.message); }
+    }
+    closePicker(); plCell(td, r);
+    flash(`${r.title}: added to ${ok} playlist${ok === 1 ? "" : "s"}`);
+    if (bad.length) showError("Could not add to " + bad.length + " playlist(s):\n" + bad.join("\n"));
   };
-  inp.oninput = draw; draw();
-  inp.onkeydown = e => { if (e.key === "Escape") closePicker(); if (e.key === "Enter") { const f = list.querySelector(".pl"); if (f) f.click(); } };
+  go.onclick = done; inp.oninput = draw;
+  inp.onkeydown = e => { if (e.key === "Escape") closePicker(); if (e.key === "Enter") { e.preventDefault(); done(); } };
+  draw();
 }
 document.addEventListener("mousedown", e => { if (picker && !picker.contains(e.target) && !e.target.classList.contains("padd")) closePicker(); });
 function pendCell(state) {

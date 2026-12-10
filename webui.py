@@ -428,6 +428,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, genre_clean.scan(GENRE_ROWS["rows"], official))
             except SystemExit as e:
                 return self._json(500, {"error": str(e.code)})
+        if u.path == "/api/music/tree":  # folders + playlists; slow the first time (~20 s), then cached
+            try:
+                if parse_qs(u.query).get("refresh") or "tree" not in MUSIC_CACHE:
+                    MUSIC_CACHE["tree"] = {"playlists": music_app.playlist_tree()}
+                return self._json(200, MUSIC_CACHE["tree"])
+            except Exception as e:
+                return self._json(500, {"error": str(e)[:300]})
+        if u.path == "/api/music/membership":  # which playlists already hold this track
+            try:
+                return self._json(200, {"ids": music_app.track_playlists(parse_qs(u.query).get("track", [""])[0])})
+            except Exception as e:
+                return self._json(500, {"error": str(e)[:300]})
         if u.path == "/api/music/playlists":  # cached: reading ~1500 playlists takes about half a minute
             q = parse_qs(u.query)
             try:

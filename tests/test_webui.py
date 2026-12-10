@@ -186,6 +186,20 @@ class WebUiTests(unittest.TestCase):
             self.assertEqual(self.req("POST", "/api/music/rating", h, b"{}")[0], 400)
         self.assertEqual(self.req("POST", "/api/music/rating", None, b"{}")[0], 403)   # needs the tool header
 
+    def test_music_tree_and_membership(self):
+        from unittest import mock
+        tree = [{"id": "F", "name": "Folder", "parent": "", "folder": True, "add": False},
+                {"id": "P", "name": "Pl", "parent": "F", "folder": False, "add": True}]
+        webui.MUSIC_CACHE.pop("tree", None)
+        with mock.patch.object(webui.music_app, "playlist_tree", return_value=tree) as pt, \
+             mock.patch.object(webui.music_app, "track_playlists", return_value=["P"]) as tp:
+            s, b = self.req("GET", "/api/music/tree", {}, None)
+            self.assertEqual((s, json.loads(b)["playlists"][1]["parent"]), (200, "F"))
+            self.req("GET", "/api/music/tree", {}, None); pt.assert_called_once()   # second call is cached
+            s, b = self.req("GET", "/api/music/membership?track=T1", {}, None)
+            self.assertEqual((s, json.loads(b)["ids"]), (200, ["P"])); tp.assert_called_once_with("T1")
+        webui.MUSIC_CACHE.pop("tree", None)
+
 
 if __name__ == "__main__":
     unittest.main()

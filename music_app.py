@@ -27,6 +27,25 @@ function run(argv) {
       out.push({id: ids[i], name: names[i], add: !smart[i] && kind[i] === "none"});
     return JSON.stringify({playlists: out});
   }
+  if (mode === "tree") {  // every playlist and folder with its parent folder (about 10 ms per item, so ~20 s once)
+    const pl = m.playlists, cls = pl.class().map(String), ids = pl.persistentID(), names = pl.name();
+    const up = m.userPlaylists, uid = up.persistentID(), usm = up.smart(), ukd = up.specialKind(), info = {};   // folders have no "smart"/"specialKind"
+    for (let i = 0; i < uid.length; i++) info[uid[i]] = [usm[i], ukd[i]];
+    const out = [];
+    for (let i = 0; i < ids.length; i++) {
+      const inf = info[ids[i]];
+      if (cls[i] === "libraryPlaylist" || (inf && inf[1] !== "none")) continue;
+      let parent = ""; try { parent = pl[i].parent.persistentID(); } catch (e) {}
+      const folder = cls[i] === "folderPlaylist";
+      out.push({id: ids[i], name: names[i], parent: parent, folder: folder, add: !folder && !!inf && !inf[0]});
+    }
+    return JSON.stringify({playlists: out});
+  }
+  if (mode === "member") {  // argv[1] = track persistentID -> ids of every playlist holding it
+    const hit = m.libraryPlaylists[0].tracks.whose({persistentID: argv[1]});
+    if (!hit.length) throw new Error("track not found in Music");
+    return JSON.stringify({ids: hit[0].playlists.persistentID()});
+  }
   if (mode === "rate") {  // argv[1] = track persistentID, argv[2] = rating 0..100 (20 per star)
     const hit = m.libraryPlaylists[0].tracks.whose({persistentID: argv[1]});
     if (!hit.length) throw new Error("track not found in Music");
@@ -148,6 +167,16 @@ def set_rating(track_id: str, stars: float) -> int:
     """Set a track's rating in Music (0 = none, 5 = five stars, halves allowed). Returns the stored 0..100 value."""
     value = max(0, min(100, int(round(float(stars) * 2)) * 10))
     return _osa("rate", track_id, str(value))["rating"]
+
+
+def playlist_tree() -> list[dict]:
+    """All playlists and folders: [{id, name, parent ('' = top level), folder, add}], tree order is up to the caller."""
+    return _osa("tree", timeout=600)["playlists"]
+
+
+def track_playlists(track_id: str) -> list[str]:
+    """Persistent IDs of every playlist that already holds the track."""
+    return _osa("member", track_id)["ids"]
 
 
 def add_to_playlist(track_id: str, playlist_id: str) -> str:
