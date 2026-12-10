@@ -278,6 +278,14 @@ def plan(rows: list[dict], edits: dict[int, dict], proposals: dict[int, dict] | 
         o = {"id": r["id"], "artist": artist, "title": title, "action": "OK", "note": "", "filename": r["name"],
              "tags_changed": tags_changed, "custom": bool(custom), "year": ny if year_write is not None else r["year"],
              "year_write": year_write, "year_note": ynote if year_write is not None else ""}
+        if r.get("deleted"):
+            o.update(action="SKIP", note="moved to the Trash")
+            out[r["id"]] = o
+            continue
+        if not src.exists():
+            o.update(action="SKIP", note="file not found (deleted or moved since the scan)")
+            out[r["id"]] = o
+            continue
         if r["error"]:
             o.update(action="SKIP", note=f"unreadable: {r['error'][:120]}")
             out[r["id"]] = o
@@ -370,11 +378,12 @@ def apply(rows: list[dict], edits: dict[int, dict], selected: set[int], backup_r
     """Run the plan for the selected rows. Returns (per-row results, backup/log dir)."""
     plans = {p["id"]: p for p in plan(rows, edits, proposals)}
     by_id = {r["id"]: r for r in rows}
-    todo = [i for i in sorted(selected) if i in plans and plans[i]["action"] in ("CONVERT", "RENAME", "TAGS")]
+    missing = [i for i in sorted(selected) if i in by_id and not by_id[i].get("deleted") and not Path(by_id[i]["path"]).exists()]
+    todo = [i for i in sorted(selected) if i in plans and i not in missing and plans[i]["action"] in ("CONVERT", "RENAME", "TAGS")]
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = backup_root / f"convert_{stamp}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    results = []
+    results = [{"id": i, "result": "not found", "new_path": "", "new_name": ""} for i in missing]  # deleted/moved since the scan
     with (out_dir / "log.csv").open("w", newline="", encoding="utf-8") as lf:
         log = csv.writer(lf)
         log.writerow(["action", "original_path", "new_path", "result"])
@@ -419,7 +428,7 @@ def apply(rows: list[dict], edits: dict[int, dict], selected: set[int], backup_r
                         raise OSError("read-back verification failed")
                 res["bitrate_text"] = read_basic(dst)["bitrate_text"]
             except Exception as e:
-                res["result"] = f"FAILED: {e}"
+                res["result"] = "not found" if not src.exists() and not dst.exists() else f"FAILED: {e}"
             log.writerow([p["action"], str(src), str(dst), res["result"]])
             lf.flush()
             results.append(res)

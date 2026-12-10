@@ -133,6 +133,31 @@ class WebUiTests(unittest.TestCase):
         self.assertEqual(self.req("GET", f"/api/convert/audio?id={job.id}&row=9")[0], 404)
         self.assertEqual(self.req("GET", f"/api/convert/audio?id={job.id}")[0], 404)         # no row given
 
+    def test_import_missing_file_is_reported_not_a_crash(self):
+        import convert_tool as ct
+        d = Path(tempfile.mkdtemp())
+        a, b = d / "Old A.mp3", d / "Test - Song.mp3"
+        a.write_bytes(b"x"); b.write_bytes(b"x")   # a's target name already exists, and a vanishes after the scan
+        rows = [dict(id=0, kind="mp3", name=a.name, path=str(a), rel=a.name, artist="Test", title="Song", year="", error="", bitrate=320000),
+                dict(id=1, kind="mp3", name=b.name, path=str(b), rel=b.name, artist="Test", title="Song", year="", error="", bitrate=320000)]
+        a.unlink()
+        p = {x["id"]: x for x in ct.plan(rows, {})}          # used to raise FileNotFoundError (samefile) -> "Load failed"
+        self.assertEqual(p[0]["action"], "SKIP"); self.assertIn("not found", p[0]["note"])
+        res, _ = ct.apply(rows, {}, {0, 1}, d / "bk")
+        self.assertEqual([(r["id"], r["result"]) for r in res if r["id"] == 0], [(0, "not found")])
+
+    def test_import_delete_moves_to_trash(self):
+        from unittest import mock
+        d = Path(tempfile.mkdtemp()); f = d / "a.mp3"; f.write_bytes(b"x")
+        job = webui.convert_web.CJob(d, False); job.state = "ready"
+        job.rows = [{"id": 0, "path": str(f)}]
+        webui.convert_web.JOBS[job.id] = job
+        with mock.patch.object(webui.convert_web.ct, "trash") as tr:
+            s, b = self.req("POST", f"/api/convert/delete?id={job.id}", {"X-DJ-Tools": "1"}, json.dumps({"rows": [0, 7]}).encode())
+        self.assertEqual(s, 200); j = json.loads(b)
+        self.assertEqual(j["deleted"], [0]); self.assertEqual(len(j["failed"]), 1)
+        tr.assert_called_once(); self.assertTrue(job.rows[0]["deleted"])
+
 
 if __name__ == "__main__":
     unittest.main()

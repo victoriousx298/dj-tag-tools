@@ -51,6 +51,10 @@
   .player .keys { flex-basis:100%; font-size:11.5px; color:var(--muted); }
   button.play { padding:0 7px; font-size:12px; line-height:22px; margin-right:6px; border-radius:50%; }
   button.play.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .fnrow { display:flex; gap:6px; align-items:center; } .fnrow input { flex:1; min-width:0; } .oldname { margin-top:4px; color:var(--muted); font-size:12.5px; word-break:break-all; }
+  button.del { color:var(--bad); border-color:var(--bad); padding:3px 7px; line-height:0; border-radius:8px; } button.del:hover { background:var(--badbg); }
+  .resnote { cursor:pointer; text-decoration:underline dotted; } .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:50; display:flex; align-items:center; justify-content:center; }
+  .modal .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; width:min(720px,92vw); max-height:80vh; overflow:auto; } .modal li { margin:6px 0; word-break:break-all; } .modal .why { color:var(--bad); font-size:13px; }
   tr.playing td { background:var(--keepbg); } td.len { font-variant-numeric:tabular-nums; white-space:nowrap; }
   tr.flag.sel td { background:var(--keepbg); }
   .flagb { display:inline-block; margin:3px 0 0 0; padding:0 7px; border-radius:6px; background:var(--warnbg); color:var(--warn); border:1px solid var(--warn); font-size:12px; font-weight:600; }
@@ -116,7 +120,6 @@
       <span class="b SKIP">amber</span> skipped (reason shown) or MP3 below 320 kbps &nbsp;
       <span class="b bad">red</span> failed &nbsp;
       <input type="text" class="edited" value="purple field" disabled style="width:110px;padding:2px 6px"> edited by you &nbsp;
-      Year: <span class="tg kept">kept</span><span class="tg new">edited</span><span class="tg replaced">replaced</span><span class="tg old">old</span> &nbsp;
       <span class="b SKIP">0:45</span> shorter than 1 min or longer than 10 min &nbsp;
       <span class="flagb">⚠ amber stripe</span> length out of range or not an MP3 &nbsp;
       <span style="background:var(--keepbg);padding:2px 8px;border-radius:6px">light blue row</span> open in sidebar</div>
@@ -127,7 +130,7 @@
       <span class="muted" id="qstat"></span><span class="muted">Click a row for details. Edit artist, title or filename inline (purple = edited).</span>
     </div>
     <div class="card" style="padding:6px 10px"><table>
-      <thead><tr><th data-label="Select"></th><th data-off>#</th><th>File → new filename</th><th>Title</th><th>Artist</th><th>Year</th><th data-label="Length" title="Track length. Amber = shorter than 1 minute or longer than 10 minutes.">Length</th><th title="Bitrate; the frequency cutoff is shown below">Bitrate</th><th data-off>Action</th></tr></thead>
+      <thead><tr><th data-label="Select"></th><th data-off>#</th><th>File → new filename</th><th>Title</th><th>Artist</th><th data-label="Length" title="Track length. Amber = shorter than 1 minute or longer than 10 minutes.">Length</th><th title="Bitrate; the frequency cutoff is shown below">Bitrate</th><th data-off>Action</th></tr></thead>
       <tbody id="rows"></tbody></table></div>
   </div>
 </main>
@@ -140,13 +143,15 @@
 <script>
 const $ = id => document.getElementById(id);
 const H = {"X-DJ-Tools": "1", "Content-Type": "application/json"};
-const S = {yearEditing: -1, job: null, rows: [], plan: {}, edits: {}, sel: new Set(), results: {}, active: -1, done: false};
+const S = {job: null, rows: [], plan: {}, edits: {}, sel: new Set(), results: {}, active: -1, done: false};
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const ACTIONABLE = ["CONVERT", "RENAME", "TAGS"];
-function showError(m) { $("error").textContent = m; $("error").classList.toggle("hidden", !m); }
+function showError(m) { const b = $("error"); b.className = "err"; b.onclick = null; b.textContent = m; b.classList.toggle("hidden", !m); }
 async function api(path, body) {
-  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: H, body: JSON.stringify(body)});
-  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j;
+  let r;
+  try { r = await fetch(path, body === undefined ? {} : {method: "POST", headers: H, body: JSON.stringify(body)}); }
+  catch (e) { throw new Error("Lost the connection to DJ Tag Tools (is it still running in Terminal?). Nothing was written after that point; scan again to see the current state."); }
+  const j = await r.json().catch(() => ({error: "unexpected answer from the tool (see the Terminal window)"})); if (!r.ok) throw new Error(j.error || r.statusText); return j;
 }
 
 fetch("/api/convert/config").then(r => r.json()).then(c => { $("path").value = c.default_folder; });
@@ -172,7 +177,7 @@ async function scan() {
       if (j.state === "ready") { S.job = id; S.rows = j.rows; S.plan = Object.fromEntries(j.plan.map(p => [p.id, p])); break; }
       await new Promise(r => setTimeout(r, 400));
     }
-    S.q = true; S.yearEditing = -1; stopAudio();
+    S.q = true; stopAudio();
     S.plan_all = null; S.rows.forEach(r => { if (ACTIONABLE.includes(S.plan[r.id].action)) S.sel.add(r.id); });
     render(); pollBackground(id);
   } catch (e) { showError(e.message); } finally { $("scan").disabled = false; $("progress").classList.add("hidden"); }
@@ -197,6 +202,7 @@ async function pollBackground(id) {
   }
 }
 
+const TRASH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';
 const mmss = s => isFinite(s) && s >= 0 ? `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}` : "0:00";
 const lenOut = r => r.seconds > 0 && (r.seconds < 60 || r.seconds > 600);   // shorter than 1 min or longer than 10 min
 function flagReasons(r) {   // length out of range or not an mp3
@@ -208,6 +214,7 @@ function flagReasons(r) {   // length out of range or not an mp3
 
 // ---- rendering ---------------------------------------------------------
 function visible(r) {
+  if (r.deleted) return false;
   const p = S.plan[r.id], f = $("filter").value;
   return f === "all" || (f === "todo" && ACTIONABLE.includes(p.action)) || (f === "skip" && (p.action === "SKIP" || p.note)) ||
          (f === "wav" && r.kind === "wav") || (f === "low" && r.kind === "mp3" && r.bitrate && r.bitrate < 320000);
@@ -219,10 +226,10 @@ function render() {
     const low = r.kind === "mp3" && r.bitrate && r.bitrate < 320000;
     return `<tr class="trk${flagReasons(r).length ? " flag" : ""}" data-id="${r.id}" id="tr${r.id}">
       <td><input type="checkbox" data-sel="${r.id}"></td><td class="n">${r.id + 1}</td>
-      <td class="small"><button class="play" data-play="${r.id}" title="Preview this track">▶</button><b>${esc(r.name)}</b>${rel ? `<div class="path">${esc(rel)}</div>` : ""}<div style="margin-top:4px"></div>${flagReasons(r).length ? `<span class="flagb" title="Check this track: ${esc(flagReasons(r).join(", "))}">⚠ ${esc(flagReasons(r).join(" · "))}</span>` : ""}<input type="text" data-f="filename" id="fn${r.id}"></td>
+      <td class="small"><div class="fnrow"><button class="play" data-play="${r.id}" title="Preview this track">▶</button><input type="text" data-f="filename" id="fn${r.id}"><button class="del" data-del="${r.id}" title="Move this file to the Trash">${TRASH}</button></div>
+        <div class="oldname" title="Current file name"><b>${esc(r.name)}</b></div>${rel ? `<div class="path">${esc(rel)}</div>` : ""}${flagReasons(r).length ? `<span class="flagb" title="Check this track: ${esc(flagReasons(r).join(", "))}">⚠ ${esc(flagReasons(r).join(" · "))}</span>` : ""}</td>
       <td><input type="text" data-f="title" value="${esc(r.title)}"></td>
       <td><input type="text" data-f="artist" value="${esc(r.artist)}"></td>
-      <td id="yc${r.id}"></td>
       <td class="len">${r.seconds > 0 ? `<span class="${lenOut(r) ? "b SKIP" : ""}" title="${lenOut(r) ? "Shorter than 1 minute or longer than 10 minutes: check this track" : ""}">${mmss(r.seconds)}</span>` : '<span class="muted">–</span>'}</td>
       <td class="small"><span class="b ${r.kind === "wav" ? "CONVERT" : low ? "SKIP" : "OK"}">${esc(r.bitrate_text || "?")}</span>${S.q ? `<div id="q${r.id}" style="margin-top:4px"><span class="muted">quality…</span></div>` : ""}</td>
       <td id="act${r.id}"></td>${EXTRA.map(([k]) => `<td class="small">${esc(r[k])}</td>`).join("")}</tr>`;
@@ -230,21 +237,6 @@ function render() {
   S.rows.forEach(updateRow); applyFilter(); summary();
 }
 function applyFilter() { S.rows.forEach(r => $("tr" + r.id).classList.toggle("hidden", !visible(r))); }
-// Year cell: shows the tag and lets you type one by hand (pencil). Automatic lookups happen on the BPM & Fixes tab.
-const tg = (cls, text, title) => `<span class="tg ${cls}" title="${esc(title || "")}">${esc(text)}</span>`;
-function renderYear(r) {
-  if (S.yearEditing === r.id) return;
-  const p = S.plan[r.id], cur = (r.year.match(/^\s*(\d{4})/) || [])[1] || "", td = $("yc" + r.id), res = S.results[r.id];
-  let h;
-  if (p.year_write != null) {
-    const how = p.year_note === "edited" ? "edited by you" : p.year_note;
-    if (!p.year_write) h = tg("old cleared", cur, p.year_note);
-    else h = (cur ? tg("old", cur, "current tag") + "→ " + tg("replaced", p.year_write, how) : tg("new", p.year_write, how));
-  } else if (cur) h = tg("kept", cur, "kept unless you edit it");
-  else h = tg("na", "–", "no year tag: fill it on the BPM & Fixes tab");
-  if (!res && !S.done) h += `<button class="pen" title="Edit year" data-pen="${r.id}">✎</button>`;
-  td.innerHTML = h;
-}
 function updateRow(r) {
   const p = S.plan[r.id], res = S.results[r.id], tr = $("tr" + r.id);
   const fn = $("fn" + r.id);
@@ -254,7 +246,6 @@ function updateRow(r) {
   fn.classList.toggle("edited", p.custom);
   const ti = tr.querySelector("[data-f=title]");
   if (document.activeElement !== ti && !(S.edits[r.id] && "title" in S.edits[r.id])) { ti.value = p.title; ti.classList.toggle("edited", p.title !== r.title); }
-  renderYear(r);
   const cb = tr.querySelector("[data-sel]"); cb.checked = S.sel.has(r.id); cb.disabled = !ACTIONABLE.includes(p.action) || S.done;
   tr.classList.toggle("sel", S.active === r.id);
   tr.querySelectorAll("[data-f]").forEach(i => { i.disabled = S.done; });
@@ -268,28 +259,17 @@ function updateActionCol() {   // Action column only matters when something besi
 }
 function summary() {
   updateActionCol();
-  const c = a => S.rows.filter(r => S.plan[r.id].action === a).length;
-  const low = S.rows.filter(r => r.kind === "mp3" && r.bitrate && r.bitrate < 320000).length;
-  $("chips").innerHTML = [[`${S.rows.length} files`], [`${c("CONVERT")} WAV to convert`], [`${c("RENAME")} to rename`],
-    [`${S.rows.filter(r => S.plan[r.id].tags_changed).length} tag edits`], [`${c("OK")} already fine`], [`${c("SKIP")} skipped`], [`${low} MP3 below 320 kbps`]]
+  const live = S.rows.filter(r => !r.deleted); const c = a => live.filter(r => S.plan[r.id].action === a).length;
+  const low = S.rows.filter(r => !r.deleted && r.kind === "mp3" && r.bitrate && r.bitrate < 320000).length;
+  $("chips").innerHTML = [[`${live.length} files`], [`${c("CONVERT")} WAV to convert`], [`${c("RENAME")} to rename`],
+    [`${live.filter(r => S.plan[r.id].tags_changed).length} tag edits`], [`${c("OK")} already fine`], [`${c("SKIP")} skipped`], [`${low} MP3 below 320 kbps`]]
     .map(x => `<span class="chip">${x[0]}</span>`).join("");
-  const n = S.rows.filter(r => S.sel.has(r.id) && ACTIONABLE.includes(S.plan[r.id].action));
+  const n = S.rows.filter(r => !r.deleted && S.sel.has(r.id) && ACTIONABLE.includes(S.plan[r.id].action));
   const w = n.filter(r => r.kind === "wav").length;
   $("applyText").textContent = S.done ? `Done. Log and backups: ${S.backup}` :
     `${n.length} selected · ${w} WAV → MP3 (WAV to Trash) · ${n.length - w} MP3 rename/tag edits`;
   $("apply").disabled = S.done || !n.length; $("applybar").classList.remove("hidden");
 }
-
-// ---- year pencil ----
-$("rows").addEventListener("click", e => {
-  const id = e.target.dataset && e.target.dataset.pen; if (id === undefined) return;
-  const r = S.rows[+id], cur = (S.edits[r.id] && "year" in S.edits[r.id]) ? S.edits[r.id].year : S.plan[r.id].year;
-  S.yearEditing = r.id;
-  $("yc" + r.id).innerHTML = `<input type="text" class="editin" data-f="year" value="${esc((cur.match(/^\s*(\d{4})/) || [])[1] || "")}" style="width:70px" placeholder="YYYY">`;
-  const i = $("yc" + r.id).firstChild; i.focus(); i.select();
-  i.onkeydown = ev => { if (ev.key === "Enter") i.blur(); if (ev.key === "Escape") { delete (S.edits[r.id] || {}).year; if (S.edits[r.id] && !Object.keys(S.edits[r.id]).length) delete S.edits[r.id]; i.blur(); replan(); } };
-  i.onblur = () => { S.yearEditing = -1; renderYear(r); };
-});
 
 // ---- editing -----------------------------------------------------------
 let planTimer;
@@ -327,11 +307,11 @@ $("filter").onchange = applyFilter;
 
 // ---- apply -------------------------------------------------------------
 $("apply").onclick = async () => {
-  const ids = S.rows.filter(r => S.sel.has(r.id) && ACTIONABLE.includes(S.plan[r.id].action));
+  const ids = S.rows.filter(r => !r.deleted && S.sel.has(r.id) && ACTIONABLE.includes(S.plan[r.id].action));
   const w = ids.filter(r => r.kind === "wav").length;
   if (!confirm(`Apply to ${ids.length} files?\n\n• ${w} WAV files are converted to 320 kbps CBR MP3, verified, then moved to the Trash\n• MP3s with edited tags are backed up first\n• Nothing is overwritten`)) return;
   showError(""); $("apply").disabled = true;
-  const rows = S.rows.map(r => ({id: r.id, selected: S.sel.has(r.id), ...(S.edits[r.id] || {})}));
+  const rows = S.rows.filter(r => !r.deleted).map(r => ({id: r.id, selected: S.sel.has(r.id), ...(S.edits[r.id] || {})}));
   try {
     await api("/api/convert/apply?id=" + S.job, {rows});
     $("progress").classList.remove("hidden");
@@ -343,16 +323,29 @@ $("apply").onclick = async () => {
       await new Promise(r => setTimeout(r, 500));
     }
     S.done = true;
-    const bad = Object.values(S.results).filter(x => x.result !== "ok").length;
     S.rows.forEach(r => { const x = S.results[r.id]; if (x && x.result === "ok") { $("fn" + r.id).value = x.new_name; } updateRow(r); });
-    summary(); if (bad) showError(`${bad} file(s) had problems; see the red entries. Nothing was lost: failed WAVs stay where they are.`);
+    summary(); showResult();
   } catch (e) { showError(e.message); $("apply").disabled = false; }
   finally { $("progress").classList.add("hidden"); }
 };
 
+// ---- delete (move to Trash) ---------------------------------------------
+$("rows").addEventListener("click", async e => {
+  const b = e.target.closest("button.del"); if (!b || S.done) return;
+  const r = S.rows[+b.dataset.del];
+  if (!confirm(`Move this file to the Trash?\n\n${r.name}\n\nYou can restore it from the Trash in Finder.`)) return;
+  showError("");
+  try {
+    const j = await api("/api/convert/delete?id=" + S.job, {rows: [r.id]});
+    if (j.failed.length) throw new Error(j.failed[0].error);
+    r.deleted = true; S.sel.delete(r.id); if (cur === r.id) stopAudio();
+    $("tr" + r.id).classList.add("hidden"); replan(); summary();
+  } catch (err) { showError("Could not move to the Trash: " + err.message); }
+});
+
 // ---- audio player ------------------------------------------------------
 const A = $("audio"); let cur = null, dragging = false;
-const playable = () => S.rows.filter(r => !r.error && visible(r)).map(r => r.id);
+const playable = () => S.rows.filter(r => !r.error && !r.deleted && visible(r)).map(r => r.id);
 function stopAudio() { A.pause(); A.removeAttribute("src"); A.load(); cur = null; $("npTitle").textContent = "Press ▶ on a track to preview it"; $("npTime").textContent = "0:00 / 0:00"; $("scrub").value = 0; }
 function playRow(i) {
   if (!S.job) return;
@@ -400,6 +393,26 @@ document.addEventListener("keydown", e => {
     : /^[0-9]$/.test(k) && cur !== null && A.duration ? (A.currentTime = A.duration * (+k) / 10, true) : false;
   if (acted) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }
 });
+
+function showResult() {
+  const all = Object.values(S.results), ok = all.filter(x => x.result === "ok").length;
+  const missing = all.filter(x => x.result === "not found"), other = all.filter(x => x.result !== "ok" && x.result !== "not found");
+  const parts = [`${ok} file${ok === 1 ? "" : "s"} written successfully`];
+  if (missing.length) parts.push(`${missing.length} not found`);
+  if (other.length) parts.push(`${other.length} failed`);
+  const bad = missing.length + other.length;
+  const box = $("error"); box.className = bad ? "err resnote" : "note";
+  box.textContent = parts.join(", ") + (bad ? " (click for details)" : ".");
+  box.onclick = bad ? () => showProblems(missing.concat(other)) : null;
+}
+function showProblems(list) {
+  const m = document.createElement("div"); m.className = "modal";
+  m.innerHTML = `<div class="box"><b>${list.length} file${list.length === 1 ? "" : "s"} with problems</b><p class="muted">Nothing was lost: files that failed stay where they are. Originals of edited MP3s are in the backup folder.</p><ul>` +
+    list.map(x => { const r = S.rows[x.id]; return `<li><b>${esc(r.name)}</b><div class="path">${esc(r.rel)}</div><div class="why">${x.result === "not found" ? "not found: the file was deleted or moved after the scan" : esc(x.result)}</div></li>`; }).join("") +
+    `</ul><button id="mClose" class="primary">Close</button></div>`;
+  const close = () => m.remove(); m.onclick = e => { if (e.target === m) close(); }; document.body.append(m); m.querySelector("#mClose").onclick = close;
+  document.addEventListener("keydown", function esc1(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc1); } });
+}
 
 // ---- sidebar -----------------------------------------------------------
 function markSide() { S.rows.forEach(r => $("tr" + r.id).classList.toggle("sel", S.active === r.id)); }

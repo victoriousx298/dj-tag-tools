@@ -40,7 +40,7 @@ class CJob:
              "error": self.error, "folder": str(self.folder), "backup_dir": self.backup_dir, "results": self.results}
         if self.state in ("ready", "applying", "done"):
             d["rows"] = [{k: r[k] for k in ("id", "kind", "name", "rel", "artist", "title", "bitrate", "bitrate_text",
-                                            "error", *ct.EXTRA_KEYS)} for r in self.rows]
+                                            "error", *ct.EXTRA_KEYS)} | {"deleted": bool(r.get("deleted"))} for r in self.rows]
             d["plan"] = ct.plan(self.rows, {})
         return d
 
@@ -197,6 +197,27 @@ def handle_post(h, u, q, raw: bytes) -> bool:
         JOBS[job.id] = job
         threading.Thread(target=_scan, args=(job,), daemon=True).start()
         h._json(200, {"id": job.id})
+    elif p == "/api/convert/delete":   # move files to the Trash (recoverable), only while the preview is open
+        job = JOBS.get(q.get("id", [""])[0])
+        if not job:
+            return h._json(404, {"error": "unknown job"}) or True
+        if job.state != "ready":
+            return h._json(409, {"error": f"job is {job.state}; scan the folder again"}) or True
+        deleted, failed = [], []
+        for i in body.get("rows", []):
+            try:
+                r = job.rows[int(i)]
+                if r.get("deleted"):
+                    continue
+                if Path(r["path"]).exists():
+                    ct.trash(Path(r["path"]))
+                r["deleted"] = True
+                deleted.append(r["id"])
+            except (ValueError, IndexError, TypeError):
+                failed.append({"id": i, "error": "unknown track"})
+            except Exception as e:
+                failed.append({"id": i, "error": str(e)})
+        h._json(200, {"deleted": deleted, "failed": failed})
     elif p in ("/api/convert/plan", "/api/convert/apply"):
         job = JOBS.get(q.get("id", [""])[0])
         if not job:
