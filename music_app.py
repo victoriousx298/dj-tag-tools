@@ -1,0 +1,128 @@
+"""Read playlists and tracks straight from the macOS Music app (formerly iTunes).
+
+Music keeps its library in a private binary file, so we ask the app itself (JavaScript for
+Automation via `osascript`). This is read-only. The first call makes macOS ask once whether
+the tool may control "Music"; the Music app is started if it is not running.
+
+Entries come back shaped like the rows of an iTunes TXT export (Name / Artist / Location), plus
+"Date Added", so the rest of the tool treats them like an uploaded playlist.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+
+LIBRARY_ID = ""  # "playlist id" meaning the whole library
+
+_JXA = r"""
+function run(argv) {
+  const m = Application("Music");
+  const mode = argv[0];
+  if (mode === "playlists") {  // names only: no track counts, no folder walk (both are slow)
+    const all = m.playlists, cls = all.class(), ids = all.persistentID(), names = all.name();
+    const out = [];
+    for (let i = 0; i < ids.length; i++) if (cls[i] === "userPlaylist") out.push({id: ids[i], name: names[i]});
+    return JSON.stringify({playlists: out});
+  }
+  if (mode === "genres") {  // one bulk read of every track's genre, only when asked for
+    const tr = m.libraryPlaylists[0].tracks;
+    const ids = tr.persistentID(), g = tr.genre(), nm = tr.name(), ar = tr.artist();
+    const out = [];
+    for (let i = 0; i < ids.length; i++) out.push([i, ids[i], g[i] || "", nm[i] || "", ar[i] || ""]);
+    return JSON.stringify(out);
+  }
+  if (mode === "setgenres") {  // argv[1] = [[index, persistentID, expectedOld, new], ...]
+    const tr = m.libraryPlaylists[0].tracks;
+    let done = 0; const skipped = [];
+    for (const [i, id, old, nw] of JSON.parse(argv[1])) {
+      let t = tr[i];
+      try { if (t.persistentID() !== id) throw 0; } catch (e) {
+        const hit = tr.whose({persistentID: id}); if (!hit.length) { skipped.push(id); continue; } t = hit[0];
+      }
+      if ((t.genre() || "") !== old) { skipped.push(id); continue; }  // changed meanwhile: leave it alone
+      t.genre = nw; done++;
+    }
+    return JSON.stringify({done: done, skipped: skipped});
+  }
+  // mode "tracks": argv[1] = playlist persistentID or "" (whole library), argv[2] = only added in last N hours
+  let tr;
+  if (argv[1]) {
+    const hit = m.playlists.whose({persistentID: argv[1]});
+    if (!hit.length) throw new Error("playlist not found in Music");
+    tr = hit[0].tracks;
+  } else {
+    tr = m.libraryPlaylists[0].tracks;
+  }
+  const hours = parseFloat(argv[2] || "0");
+  if (hours > 0) tr = tr.whose({dateAdded: {">": new Date(Date.now() - hours * 3600e3)}});  // filtered inside Music
+  const nm = tr.name(), ar = tr.artist(), lo = tr.location(), da = tr.dateAdded();
+  const out = [];
+  for (let i = 0; i < nm.length; i++) {
+    out.push({Name: nm[i] || "", Artist: ar[i] || "", Location: lo[i] ? String(lo[i]) : "",
+              Added: da[i] ? da[i].toISOString() : ""});
+  }
+  return JSON.stringify(out);
+}
+"""
+
+
+def _osa(*args: str, timeout: int = 300):
+    try:
+        r = subprocess.run(["osascript", "-l", "JavaScript", "-e", _JXA, *args],
+                           capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        sys.exit("The Music app can only be read on a Mac.")
+    except subprocess.TimeoutExpired:
+        sys.exit("The Music app did not answer in time.")
+    if r.returncode != 0:
+        msg = (r.stderr or "").strip()
+        if "-1743" in msg or "not allowed" in msg.lower():
+            msg = ("macOS blocked access to the Music app. Allow it in System Settings > Privacy & Security > "
+                   "Automation (your terminal > Music), then try again.")
+        sys.exit(msg or "could not read the Music app")
+    return json.loads(r.stdout)
+
+
+def list_playlists() -> dict:
+    """{'playlists': [{id, name}]} sorted by name. Names only, so it is quick (about a second)."""
+    d = _osa("playlists")
+    d["playlists"].sort(key=lambda p: p["name"].lower())
+    return d
+
+
+def read_tracks(playlist_id: str | None = None, hours: float | None = None) -> list[dict[str, str]]:
+    """Tracks of a playlist (or the library when no id), optionally only those added in the last
+    `hours` (filtered inside Music, so a "last 7 days" read never touches the rest of the library).
+    Tracks without a file on this Mac are dropped."""
+    return [t for t in _osa("tracks", playlist_id or "", str(hours or 0)) if t["Location"]]
+
+
+def filter_added(entries: list[dict], hours: float | None, now: datetime | None = None) -> list[dict]:
+    """Keep entries added within the last `hours`; newest first. No filter = unchanged order."""
+    if not hours:
+        return entries
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=hours)
+    keep = [e for e in entries if e.get("Added") and
+            datetime.fromisoformat(e["Added"].replace("Z", "+00:00")) >= cutoff]
+    return sorted(keep, key=lambda e: e["Added"], reverse=True)
+
+
+def entries(playlist_id: str | None, hours: float | None = None) -> list[dict[str, str]]:
+    return filter_added(read_tracks(playlist_id, hours), hours)
+
+
+def read_genres() -> list[tuple]:
+    """Every library track as (index, persistentID, genre, name, artist). Only for the genre tool."""
+    return [tuple(r) for r in _osa("genres")]
+
+
+def set_genres(changes: list[tuple]) -> dict:
+    """changes: (index, persistentID, expected old genre, new genre). Tracks whose genre is no longer
+    the expected one are skipped. Returns {'done': n, 'skipped': [ids]}."""
+    done, skipped = 0, []
+    for i in range(0, len(changes), 400):
+        r = _osa("setgenres", json.dumps(changes[i:i + 400]))
+        done += r["done"]; skipped += r["skipped"]
+    return {"done": done, "skipped": skipped}

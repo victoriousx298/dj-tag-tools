@@ -67,6 +67,56 @@ class WebUiTests(unittest.TestCase):
         finally:
             settings.save({"setup_done": True})
 
+    def test_music_added_filter(self):
+        from datetime import datetime, timezone
+        import music_app
+        now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+        rows = [{"Name": "old", "Added": "2026-11-01T10:00:00.000Z"}, {"Name": "new", "Added": "2026-12-10T10:00:00.000Z"},
+                {"Name": "week", "Added": "2026-12-05T10:00:00.000Z"}, {"Name": "nodate", "Added": ""}]
+        self.assertEqual([r["Name"] for r in music_app.filter_added(rows, 24, now)], ["new"])
+        self.assertEqual([r["Name"] for r in music_app.filter_added(rows, 168, now)], ["new", "week"])
+        self.assertEqual(music_app.filter_added(rows, None, now), rows)
+
+    def test_music_preview_uses_music_app(self):
+        import time
+        from unittest import mock
+        with mock.patch.object(webui.music_app, "entries", return_value=[]) as m:
+            s, b = self.req("POST", "/api/preview?bpm=1&source=music&hours=24&mplaylist=ABC", {"X-DJ-Tools": "1"}, b"")
+            jid = json.loads(b)["id"]
+            for _ in range(50):
+                j = json.loads(self.req("GET", "/api/job?id=" + jid)[1])
+                if j["state"] != "running": break
+                time.sleep(0.1)
+        m.assert_called_once_with("ABC", 24.0)
+        self.assertEqual(j["state"], "error"); self.assertIn("no tracks", j["error"])
+
+    def test_genre_cleanup_logic(self):
+        import genre_clean
+        rows = [(0, "a", "Hip-Hop, Trap", "t1", "x"), (1, "b", "Hip Hop, trap, Bass", "t2", "y"),
+                (2, "c", "Hip Hop", "t3", "z"), (3, "d", "", "t4", "w")]
+        s = genre_clean.scan(rows)
+        by = {g["name"]: g for g in s["genres"]}
+        self.assertEqual(s["untagged"], 1)
+        self.assertEqual(by["Hip-Hop"]["suggest"], "Hip Hop"); self.assertEqual(by["Hip Hop"]["suggest"], "")
+        self.assertEqual(by["trap"]["suggest"], "Trap")
+        ch = genre_clean.plan(rows, {"Hip-Hop": "Hip Hop", "trap": "Trap", "Bass": ""})
+        self.assertEqual([(c[0], c[3]) for c in ch], [(0, "Hip Hop, Trap"), (1, "Hip Hop, Trap")])
+        ru = genre_clean.scan([(0, "e", "Электроника", "t", "x"), (1, "f", "Классика, ?", "t", "y"), (2, "g", "www.a.ru", "t", "z")])
+        self.assertTrue(all(g["suggest"] == "" for g in ru["genres"]))
+        self.assertEqual(genre_clean.apply_mapping("A, B", {"A": "B, C"}), "B, C")
+
+    def test_genre_apply_needs_scan_and_writes_via_music(self):
+        from unittest import mock
+        webui.GENRE_ROWS.clear()
+        self.assertEqual(self.req("POST", "/api/genretool/preview", {"X-DJ-Tools": "1"}, b"{}")[0], 400)
+        webui.GENRE_ROWS["rows"] = [(0, "a", "Hip-Hop", "t", "x")]
+        body = json.dumps({"map": {"Hip-Hop": "Hip Hop"}}).encode()
+        with mock.patch.object(webui, "BACKUP_ROOT", Path(tempfile.mkdtemp())), \
+             mock.patch.object(webui.music_app, "set_genres", return_value={"done": 1, "skipped": []}) as sg:
+            s, b = self.req("POST", "/api/genretool/apply", {"X-DJ-Tools": "1"}, body)
+            self.assertEqual(s, 200); self.assertEqual(json.loads(b)["changed"], 1)
+            sg.assert_called_once_with([(0, "a", "Hip-Hop", "Hip Hop")])
+
 
 if __name__ == "__main__":
     unittest.main()

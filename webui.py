@@ -27,7 +27,9 @@ from urllib.parse import parse_qs, urlparse
 
 import backup_cleanup
 import convert_web
+import genre_clean
 import genre_suggest as genre_tool
+import music_app
 import rekordbox_bpm_sync as bpm_tool
 import tag_cleanup as cleanup_tool
 import quality_tool
@@ -44,6 +46,18 @@ MAX_UPLOAD = 20 * 1024 * 1024
 MAX_GENRES = genre_tool.MAX_GENRES
 JOBS: dict[str, "Job"] = {}
 JOBS_LOCK = threading.Lock()
+MUSIC_CACHE: dict = {}
+GENRE_ROWS: dict = {}  # last genre scan of the Music library (genre cleanup page)
+GENRES_PAGE = ROOT / "web" / "genres.html"
+
+
+def _hours(q: dict) -> float | None:
+    """'hours' query value -> positive number of hours, or None for no 'added' filter."""
+    try:
+        h = float(q.get("hours", ["0"])[0])
+    except ValueError:
+        return None
+    return h if h > 0 else None
 
 
 def apply_settings() -> None:
@@ -158,9 +172,15 @@ class Job:
 # Background work
 # --------------------------------------------------------------------------
 
-def run_preview(job: Job, upload: bytes | None, playlist_id: str | None) -> None:
+def run_preview(job: Job, upload: bytes | None, playlist_id: str | None,
+                music: dict | None = None) -> None:
     try:
-        if playlist_id:
+        if music is not None:
+            job.progress(0, 0, "Reading tracks from the Music app…")
+            job.entries = music_app.entries(music["playlist"], music["hours"])
+            if not job.entries:
+                raise ValueError("no tracks with a file on this Mac match (check the playlist and the 'added' filter)")
+        elif playlist_id:
             job.progress(0, 0, "Reading the Rekordbox playlist (from a temporary copy)…")
             job.entries = bpm_tool.rekordbox_playlist_entries(bpm_tool.DEFAULT_DB, playlist_id)
             if not job.entries:
@@ -354,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if setup_web.handle_get(self, u, parse_qs(u.query)):
             return
-        if u.path in ("/", "/bpm", "/index.html", "/convert", "/convert.html") and not settings.is_configured():
+        if u.path in ("/", "/bpm", "/index.html", "/convert", "/convert.html", "/genres") and not settings.is_configured():
             self.send_response(302)  # first run: go to the setup page
             self.send_header("Location", "/setup")
             self.send_header("Content-Length", "0")
@@ -374,6 +394,33 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"error": str(e.code)})
             except Exception as e:
                 return self._json(500, {"error": f"{type(e).__name__}: {e}"})
+        if u.path == "/genres":
+            return self._send(200, GENRES_PAGE.read_bytes(), "text/html; charset=utf-8")
+        if u.path == "/api/genretool/scan":  # reads every track's genre from Music; only runs when asked for
+            try:
+                GENRE_ROWS["rows"] = music_app.read_genres()
+                try:
+                    official = {genre_tool.pretty_genre(g) for g in genre_tool.MusicBrainz(CACHE, contact()).genre_names}
+                except Exception:
+                    official = None  # offline: skip the "official genre" hint
+                return self._json(200, genre_clean.scan(GENRE_ROWS["rows"], official))
+            except SystemExit as e:
+                return self._json(500, {"error": str(e.code)})
+        if u.path == "/api/music/playlists":  # cached: reading ~1500 playlists takes about half a minute
+            q = parse_qs(u.query)
+            try:
+                if q.get("refresh") or "music" not in MUSIC_CACHE:
+                    MUSIC_CACHE["music"] = music_app.list_playlists()
+                return self._json(200, MUSIC_CACHE["music"])
+            except SystemExit as e:
+                return self._json(500, {"error": str(e.code)})
+        if u.path == "/api/music/count":
+            q = parse_qs(u.query)
+            try:
+                n = len(music_app.entries(q.get("playlist", [""])[0] or None, _hours(q)))
+                return self._json(200, {"count": n})
+            except SystemExit as e:
+                return self._json(500, {"error": str(e.code)})
         if u.path == "/api/genres":  # official MusicBrainz genre names, for the "add genre" box
             try:
                 names = sorted(genre_tool.pretty_genre(g) for g in genre_tool.MusicBrainz(CACHE, contact()).genre_names)
@@ -426,6 +473,40 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, job.to_json()) if job else self._json(404, {"error": "unknown job"})
         self._json(404, {"error": "not found"})
 
+    def _genretool(self, action: str, body: bytes) -> None:
+        rows = GENRE_ROWS.get("rows")
+        try:
+            if action == "undo":
+                files = sorted(BACKUP_ROOT.glob("genre_changes_*.json"))
+                if not files:
+                    return self._json(400, {"error": "no genre change to undo"})
+                data = json.loads(files[-1].read_text())
+                res = music_app.set_genres([(i, pid, new, old) for i, pid, old, new in data["changes"]])
+                files[-1].rename(files[-1].with_suffix(".undone"))
+                GENRE_ROWS.clear()
+                return self._json(200, {"restored": res["done"], "skipped": len(res["skipped"])})
+            if rows is None:
+                return self._json(400, {"error": "read the genres first"})
+            mapping = json.loads(body or b"{}").get("map", {})
+            changes = genre_clean.plan(rows, mapping)
+            if action == "preview":
+                return self._json(200, {"changed": len(changes), "examples": [
+                    {"artist": a, "name": n, "old": o, "new": nw} for _, _, o, nw, n, a in changes[:60]]})
+            if action == "apply":
+                if not changes:
+                    return self._json(400, {"error": "nothing to change"})
+                BACKUP_ROOT.mkdir(exist_ok=True)
+                bf = BACKUP_ROOT / f"genre_changes_{datetime.now():%Y%m%d_%H%M%S}.json"
+                bf.write_text(json.dumps({"changes": [[i, pid, o, nw] for i, pid, o, nw, _, _ in changes]}))
+                res = music_app.set_genres([(i, pid, o, nw) for i, pid, o, nw, _, _ in changes])
+                GENRE_ROWS.clear()  # the scan is outdated now
+                return self._json(200, {"changed": res["done"], "skipped": len(res["skipped"]), "backup": str(bf)})
+            return self._json(404, {"error": "unknown action"})
+        except SystemExit as e:
+            return self._json(500, {"error": str(e.code)})
+        except (ValueError, AttributeError) as e:
+            return self._json(400, {"error": f"bad request: {e}"})
+
     def do_POST(self):
         if not self._allowed(True):
             return self._json(403, {"error": "forbidden"})
@@ -440,15 +521,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         if convert_web.handle_post(self, u, q, body):
             return
+        if u.path.startswith("/api/genretool/"):
+            return self._genretool(u.path.rsplit("/", 1)[1], body)
         if u.path == "/api/preview":
             opts = {k: flag(k) for k in ("bpm", "genre", "year", "cleanup", "overwrite", "quality")}
             if not (opts["bpm"] or opts["genre"] or opts["year"] or opts["cleanup"]):
                 return self._json(400, {"error": "choose at least one thing to tag"})
             playlist_id = q.get("playlist", [""])[0] or None
+            music = {"playlist": q.get("mplaylist", [""])[0] or None, "hours": _hours(q)} if q.get("source") == ["music"] else None
             job = Job(q.get("name", ["playlist.txt"])[0], opts)
             with JOBS_LOCK:
                 JOBS[job.id] = job
-            threading.Thread(target=run_preview, args=(job, body, playlist_id), daemon=True).start()
+            threading.Thread(target=run_preview, args=(job, body, playlist_id, music), daemon=True).start()
             return self._json(200, {"id": job.id})
         if u.path == "/api/apply":
             job = JOBS.get(q.get("id", [""])[0])

@@ -100,15 +100,27 @@
 </head>
 <body>
 <main>
-  <nav style="display:flex;gap:6px;margin-bottom:18px"><a href="/" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Import</a><a href="/bpm" style="padding:7px 14px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none">BPM &amp; Fixes</a><a href="/setup" style="margin-left:auto;padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Setup</a></nav>
+  <nav style="display:flex;gap:6px;margin-bottom:18px"><a href="/" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Import</a><a href="/bpm" style="padding:7px 14px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none">BPM &amp; Fixes</a><a href="/genres" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Genres</a><a href="/setup" style="margin-left:auto;padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Setup</a></nav>
   <h1>DJ Tag Tools</h1>
   <p class="sub">Copy Rekordbox BPM, years and MusicBrainz genres into your MP3 tags. You always see a preview first; nothing changes until you press “Write changes”.</p>
 
   <div class="card">
-    <div class="tabs"><div class="tab on" id="tabFile">iTunes playlist file</div><div class="tab" id="tabRb">Rekordbox playlist</div></div>
+    <div class="tabs"><div class="tab on" id="tabFile">iTunes playlist file</div><div class="tab" id="tabMusic">Music app (iTunes)</div><div class="tab" id="tabRb">Rekordbox playlist</div></div>
     <div id="paneFile">
       <div class="drop" id="drop"><b id="fileLabel">Drop an iTunes playlist (.txt) here</b><br>or click to choose a file</div>
       <input type="file" id="file" accept=".txt,text/plain" class="hidden">
+    </div>
+    <div id="paneMusic" class="hidden">
+      <input type="search" id="mFilter" placeholder="Find a playlist" style="width:170px">
+      <select id="mSelect"><option value="">Loading playlists…</option></select>
+      <button id="mReload">Refresh</button>
+      <select id="mHours" title="Only tracks added to your Music library within this time">
+        <option value="24">Added in the last 24 hours</option>
+        <option value="168" selected>Added in the last 7 days</option><option value="720">Added in the last 30 days</option>
+        <option value="2160">Added in the last 90 days</option><option value="0">Added: any time</option>
+      </select>
+      <span class="muted" id="mCount"></span>
+      <p class="muted" style="margin:8px 0 0">Read straight from the Music app (read-only). By default only tracks added in the last 7 days are read; a playlist or a longer range is read only when you pick it and run. The first time, macOS asks whether this tool may control Music. Tracks without a file on this Mac are skipped.</p>
     </div>
     <div id="paneRb" class="hidden">
       <select id="rbSelect"><option value="">Loading playlists…</option></select>
@@ -184,12 +196,43 @@ const resultBadge = res => res ? (res === "ok" ? badge("written ✓", "ok") : ba
 /* ---- source tabs ---- */
 function setSource(s) {
   source = s;
-  $("tabFile").classList.toggle("on", s === "file"); $("tabRb").classList.toggle("on", s === "rb");
-  $("paneFile").classList.toggle("hidden", s !== "file"); $("paneRb").classList.toggle("hidden", s !== "rb");
+  $("tabFile").classList.toggle("on", s === "file"); $("tabRb").classList.toggle("on", s === "rb"); $("tabMusic").classList.toggle("on", s === "music");
+  $("paneFile").classList.toggle("hidden", s !== "file"); $("paneRb").classList.toggle("hidden", s !== "rb"); $("paneMusic").classList.toggle("hidden", s !== "music");
   if (s === "rb" && !$("rbSelect").dataset.loaded) loadPlaylists();
+  if (s === "music" && !$("mSelect").dataset.loaded) loadMusic(false);
   updateRun();
 }
-$("tabFile").onclick = () => setSource("file"); $("tabRb").onclick = () => setSource("rb");
+$("tabFile").onclick = () => setSource("file"); $("tabRb").onclick = () => setSource("rb"); $("tabMusic").onclick = () => setSource("music");
+async function loadMusic(refresh) {
+  const sel = $("mSelect"); sel.replaceChildren(el("option", {value: ""}, "Reading playlist names…")); $("mCount").textContent = "";
+  try {
+    const r = await fetch("/api/music/playlists" + (refresh ? "?refresh=1" : "")); const j = await r.json(); if (!r.ok) throw new Error(j.error);
+    mPlaylists = j.playlists; $("mFilter").value = ""; fillMusic(); sel.dataset.loaded = "1"; updateRun(); musicCount();
+  } catch (e) { sel.replaceChildren(el("option", {value: ""}, "Could not read the Music app")); showError(e.message); }
+}
+let mPlaylists = [];
+function fillMusic() {
+  const sel = $("mSelect"), keep = sel.value, f = $("mFilter").value.trim().toLowerCase();
+  sel.replaceChildren(el("option", {value: "ALL", "data-name": "Music library"}, "Whole library (use with a time range)"),
+    ...mPlaylists.filter(p => !f || p.name.toLowerCase().includes(f)).map(p => el("option", {value: p.id, "data-name": p.name}, p.name)));
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+$("mFilter").oninput = () => { fillMusic(); updateRun(); musicCount(); };
+let mTimer;
+function musicCount() {
+  clearTimeout(mTimer); $("mCount").textContent = "";
+  if (!$("mSelect").value) return;
+  if ($("mSelect").value === "ALL" && $("mHours").value === "0") { $("mCount").textContent = "the whole library is read when you run"; return; }
+  mTimer = setTimeout(async () => {
+    $("mCount").textContent = "counting…";
+    try {
+      const q = new URLSearchParams({playlist: $("mSelect").value === "ALL" ? "" : $("mSelect").value, hours: $("mHours").value});
+      const r = await fetch("/api/music/count?" + q); const j = await r.json(); if (!r.ok) throw new Error(j.error);
+      $("mCount").textContent = `${j.count} matching tracks`;
+    } catch (e) { $("mCount").textContent = ""; showError(e.message); }
+  }, 300);
+}
+$("mReload").onclick = () => loadMusic(true); $("mSelect").onchange = () => { updateRun(); musicCount(); }; $("mHours").onchange = musicCount;
 async function loadPlaylists() {
   const sel = $("rbSelect"); sel.replaceChildren(el("option", {value: ""}, "Loading playlists…"));
   try {
@@ -204,7 +247,7 @@ $("rbReload").onclick = loadPlaylists; $("rbSelect").onchange = updateRun;
 /* ---- file selection / options ---- */
 function setFile(f) { file = f; $("fileLabel").textContent = f ? f.name : "Drop an iTunes playlist (.txt) here"; updateRun(); }
 const anyOpt = () => ["optBpm", "optYear", "optGenre", "optCleanup"].some(i => $(i).checked);
-function updateRun() { $("run").disabled = !(anyOpt() && (source === "file" ? file : $("rbSelect").value)); }
+function updateRun() { $("run").disabled = !(anyOpt() && (source === "file" ? file : source === "music" ? $("mSelect").value : $("rbSelect").value)); }
 $("drop").onclick = () => $("file").click();
 $("file").onchange = e => setFile(e.target.files[0] || null);
 ["dragover","dragenter"].forEach(t => $("drop").addEventListener(t, e => { e.preventDefault(); $("drop").classList.add("over"); }));
@@ -229,8 +272,9 @@ $("run").onclick = async () => {
   const opt = $("rbSelect").selectedOptions[0];
   const q = new URLSearchParams({bpm: +$("optBpm").checked, year: +$("optYear").checked, genre: +$("optGenre").checked, cleanup: +$("optCleanup").checked, quality: +$("optQuality").checked,
                                  overwrite: +($("optBpm").checked && $("optOverwrite").checked),
-                                 name: source === "file" ? file.name : (opt.dataset.name || "rekordbox")});
+                                 name: source === "file" ? file.name : source === "music" ? ($("mSelect").selectedOptions[0].dataset.name || "music") : (opt.dataset.name || "rekordbox")});
   if (source === "rb") q.set("playlist", $("rbSelect").value);
+  if (source === "music") { q.set("source", "music"); q.set("hours", $("mHours").value); if ($("mSelect").value !== "ALL") q.set("mplaylist", $("mSelect").value); }
   try {
     const r = await fetch("/api/preview?" + q, {method: "POST", headers: H, body: source === "file" ? await file.arrayBuffer() : new ArrayBuffer(0)});
     const j = await r.json(); if (!r.ok) throw new Error(j.error);
