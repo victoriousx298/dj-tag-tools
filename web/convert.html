@@ -42,6 +42,16 @@
   .b.SKIP { background:var(--warnbg); color:var(--warn); } .b.bad { background:var(--badbg); color:var(--bad); } .b.good { background:var(--okbg); color:var(--ok); }
   .note { font-size:12px; color:var(--muted); margin-top:3px; } .note.w { color:var(--warn); }
   tr.flag td { background:color-mix(in srgb, var(--warn) 9%, transparent); } tr.flag td:first-child { box-shadow:inset 4px 0 0 var(--warn); }
+  .player { position:sticky; top:0; z-index:5; display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:var(--card);
+            border:1px solid var(--line); border-radius:12px; padding:8px 12px; margin-bottom:12px; box-shadow:0 4px 16px rgba(0,0,0,.1); }
+  .player button { padding:5px 11px; }
+  .player .np { flex:1 1 160px; min-width:120px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+  .player input[type=range] { flex:2 1 220px; min-width:140px; }
+  .player .time { font-variant-numeric:tabular-nums; font-size:12.5px; color:var(--muted); min-width:84px; text-align:right; }
+  .player .keys { flex-basis:100%; font-size:11.5px; color:var(--muted); }
+  button.play { padding:0 7px; font-size:12px; line-height:22px; margin-right:6px; border-radius:50%; }
+  button.play.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  tr.playing td { background:var(--keepbg); } td.len { font-variant-numeric:tabular-nums; white-space:nowrap; }
   tr.flag.sel td { background:var(--keepbg); }
   .flagb { display:inline-block; margin:3px 0 0 0; padding:0 7px; border-radius:6px; background:var(--warnbg); color:var(--warn); border:1px solid var(--warn); font-size:12px; font-weight:600; }
   .path { font-size:12px; color:var(--muted); word-break:break-all; }
@@ -78,14 +88,25 @@
     </div>
     <div class="row" style="margin-top:10px;gap:18px">
       <label class="row" style="gap:6px"><input type="checkbox" id="rec" checked> include subfolders</label>
-      <label class="row" style="gap:6px" title="Fills an empty or 1970 year tag from MusicBrainz (needs internet, about 1 s per track)"><input type="checkbox" id="optY" checked> look up missing year</label>
-      <label class="row" style="gap:6px" title="Measures the real frequency cutoff of every file in the background. Slow for big folders."><input type="checkbox" id="optQ"> analyse audio quality</label>
+      <span class="muted">Audio quality (frequency cutoff) is measured automatically in the background. Missing years are filled on the BPM &amp; Fixes tab.</span>
     </div>
     <div id="progress" class="hidden"><div class="bar"><div id="barFill"></div></div><span class="muted" id="progressText"></span></div>
     <div class="err hidden" id="error"></div>
   </div>
 
   <div id="results" class="hidden">
+    <div class="player" id="player">
+      <button id="pPrev" title="Previous track (P)">⏮</button>
+      <button id="pBack" title="Back 30 s (←), 5 s with Shift">−30s</button>
+      <button id="pPlay" class="primary" title="Play / pause (Space)">▶</button>
+      <button id="pFwd" title="Forward 30 s (→), 5 s with Shift">+30s</button>
+      <button id="pNext" title="Next track (N)">⏭</button>
+      <span class="np" id="npTitle">Press ▶ on a track to preview it</span>
+      <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Seek">
+      <span class="time" id="npTime">0:00 / 0:00</span>
+      <span class="keys">Keys: Space play/pause · ←/→ ±30 s (Shift ±5 s) · N next · P previous · 0–9 jump to 0–90 %</span>
+      <audio id="audio" preload="metadata"></audio>
+    </div>
     <div class="chips" id="chips"></div>
     <div class="card" style="padding:10px 14px;font-size:13px"><b>Legend</b> &nbsp;
       <span class="b CONVERT">blue</span> WAV file / will be converted (WAV goes to Trash) &nbsp;
@@ -95,8 +116,9 @@
       <span class="b SKIP">amber</span> skipped (reason shown) or MP3 below 320 kbps &nbsp;
       <span class="b bad">red</span> failed &nbsp;
       <input type="text" class="edited" value="purple field" disabled style="width:110px;padding:2px 6px"> edited by you &nbsp;
-      Year: <span class="tg kept">kept</span><span class="tg new">filled</span><span class="tg replaced">replaced</span><span class="tg old">old</span><span class="tg old cleared">cleared</span> &nbsp;
-      <span class="flagb">⚠ amber stripe</span> longer than 10 min or not an MP3 &nbsp;
+      Year: <span class="tg kept">kept</span><span class="tg new">edited</span><span class="tg replaced">replaced</span><span class="tg old">old</span> &nbsp;
+      <span class="b SKIP">0:45</span> shorter than 1 min or longer than 10 min &nbsp;
+      <span class="flagb">⚠ amber stripe</span> length out of range or not an MP3 &nbsp;
       <span style="background:var(--keepbg);padding:2px 8px;border-radius:6px">light blue row</span> open in sidebar</div>
     <div class="row" style="margin-bottom:12px">
       <label>Show <select id="filter" style="font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)">
@@ -105,7 +127,7 @@
       <span class="muted" id="qstat"></span><span class="muted">Click a row for details. Edit artist, title or filename inline (purple = edited).</span>
     </div>
     <div class="card" style="padding:6px 10px"><table>
-      <thead><tr><th data-label="Select"></th><th data-off>#</th><th>File → new filename</th><th>Title</th><th>Artist</th><th>Year</th><th title="Bitrate; with audio quality analysis on, the frequency cutoff is shown below">Bitrate</th><th data-off>Action</th></tr></thead>
+      <thead><tr><th data-label="Select"></th><th data-off>#</th><th>File → new filename</th><th>Title</th><th>Artist</th><th>Year</th><th data-label="Length" title="Track length. Amber = shorter than 1 minute or longer than 10 minutes.">Length</th><th title="Bitrate; the frequency cutoff is shown below">Bitrate</th><th data-off>Action</th></tr></thead>
       <tbody id="rows"></tbody></table></div>
   </div>
 </main>
@@ -118,7 +140,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const H = {"X-DJ-Tools": "1", "Content-Type": "application/json"};
-const S = {yearWanted: false, yearDone: new Set(), yearTodo: new Set(), yearEditing: -1, job: null, rows: [], plan: {}, edits: {}, sel: new Set(), results: {}, active: -1, done: false};
+const S = {yearEditing: -1, job: null, rows: [], plan: {}, edits: {}, sel: new Set(), results: {}, active: -1, done: false};
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const ACTIONABLE = ["CONVERT", "RENAME", "TAGS"];
 function showError(m) { $("error").textContent = m; $("error").classList.toggle("hidden", !m); }
@@ -142,7 +164,7 @@ async function scan() {
   S.edits = {}; S.sel = new Set(); S.results = {}; S.done = false;
   $("scan").disabled = true; $("progress").classList.remove("hidden");
   try {
-    const {id} = await api("/api/convert/scan", {path: $("path").value, recursive: $("rec").checked, quality: $("optQ").checked, year: $("optY").checked});
+    const {id} = await api("/api/convert/scan", {path: $("path").value, recursive: $("rec").checked, quality: true});
     for (;;) {
       const j = await api("/api/convert/job?id=" + id);
       $("barFill").style.width = j.total ? (100 * j.done / j.total) + "%" : "5%"; $("progressText").textContent = j.message;
@@ -150,19 +172,17 @@ async function scan() {
       if (j.state === "ready") { S.job = id; S.rows = j.rows; S.plan = Object.fromEntries(j.plan.map(p => [p.id, p])); break; }
       await new Promise(r => setTimeout(r, 400));
     }
-    S.q = $("optQ").checked; S.yearWanted = $("optY").checked; S.yearDone = new Set(); S.yearEditing = -1;
-    S.yearTodo = new Set(S.rows.filter(r => /^\s*(1970)?\s*$/.test(r.year.slice(0, 4)) && r.artist && r.title).map(r => r.id));
+    S.q = true; S.yearEditing = -1; stopAudio();
     S.plan_all = null; S.rows.forEach(r => { if (ACTIONABLE.includes(S.plan[r.id].action)) S.sel.add(r.id); });
     render(); pollBackground(id);
   } catch (e) { showError(e.message); } finally { $("scan").disabled = false; $("progress").classList.add("hidden"); }
 }
 
 const EXTRA = [["album","Album"],["genre","Genre"],["bpm","BPM"],["key","Key"],["track","Track"],["comment","Comment"],
-  ["label","Label"],["album_artist","Album artist"],["cover","Cover art"],["duration","Duration"],["sample_rate","Sample rate"],["size_mb","File size"]];
+  ["label","Label"],["album_artist","Album artist"],["cover","Cover art"],["sample_rate","Sample rate"],["size_mb","File size"]];
 $("results").querySelector("thead tr").insertAdjacentHTML("beforeend", EXTRA.map(([k, l]) => `<th data-off data-label="${l}">${l}</th>`).join(""));
 
 async function pollBackground(id) {
-  let newYears = 0;
   for (;;) {
     let j; try { j = await api("/api/convert/quality?id=" + id); } catch { return; }
     if (S.job !== id) return;
@@ -171,19 +191,17 @@ async function pollBackground(id) {
       td.innerHTML = q.error ? `<span class="b bad" title="${esc(q.error)}">error</span>`
         : `<span class="b ${q.khz >= 19.5 ? "good" : q.khz >= 16 ? "SKIP" : "bad"}">${esc(q.label)}</span>`;
     }
-    const yn = Object.keys(j.year.results).length;
-    if (yn !== newYears) { newYears = yn; S.yearDone = new Set(Object.keys(j.year.results).map(Number)); replan(); }
-    else if (!j.year.running && S.yearWanted) { S.yearDone = new Set(S.yearTodo); replan(); }
-    $("qstat").textContent = [j.year.running ? `Year lookup ${j.year.done}/${j.year.total}…` : "",
-                              S.q ? (j.running ? `Audio quality ${j.done}/${j.total}…` : "Audio quality done") : ""].filter(Boolean).join(" · ") + " ";
-    if (!j.running && !j.year.running) return;
+    $("qstat").textContent = (j.running ? `Audio quality ${j.done}/${j.total}…` : "Audio quality done") + " ";
+    if (!j.running) return;
     await new Promise(r => setTimeout(r, 1500));
   }
 }
 
-function flagReasons(r) {   // over 10 minutes or not an mp3
+const mmss = s => isFinite(s) && s >= 0 ? `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}` : "0:00";
+const lenOut = r => r.seconds > 0 && (r.seconds < 60 || r.seconds > 600);   // shorter than 1 min or longer than 10 min
+function flagReasons(r) {   // length out of range or not an mp3
   const out = [];
-  if (r.seconds > 600) out.push(`${Math.floor(r.seconds / 60)}:${String(Math.round(r.seconds % 60)).padStart(2, "0")} long`);
+  if (lenOut(r)) out.push(`${mmss(r.seconds)} ${r.seconds < 60 ? "short" : "long"}`);
   if (r.kind !== "mp3") out.push(r.kind.toUpperCase() + " not mp3");
   return out;
 }
@@ -201,17 +219,18 @@ function render() {
     const low = r.kind === "mp3" && r.bitrate && r.bitrate < 320000;
     return `<tr class="trk${flagReasons(r).length ? " flag" : ""}" data-id="${r.id}" id="tr${r.id}">
       <td><input type="checkbox" data-sel="${r.id}"></td><td class="n">${r.id + 1}</td>
-      <td class="small"><b>${esc(r.name)}</b>${rel ? `<div class="path">${esc(rel)}</div>` : ""}<div style="margin-top:4px"></div>${flagReasons(r).length ? `<span class="flagb" title="Check this track: ${esc(flagReasons(r).join(", "))}">⚠ ${esc(flagReasons(r).join(" · "))}</span>` : ""}<input type="text" data-f="filename" id="fn${r.id}"></td>
+      <td class="small"><button class="play" data-play="${r.id}" title="Preview this track">▶</button><b>${esc(r.name)}</b>${rel ? `<div class="path">${esc(rel)}</div>` : ""}<div style="margin-top:4px"></div>${flagReasons(r).length ? `<span class="flagb" title="Check this track: ${esc(flagReasons(r).join(", "))}">⚠ ${esc(flagReasons(r).join(" · "))}</span>` : ""}<input type="text" data-f="filename" id="fn${r.id}"></td>
       <td><input type="text" data-f="title" value="${esc(r.title)}"></td>
       <td><input type="text" data-f="artist" value="${esc(r.artist)}"></td>
       <td id="yc${r.id}"></td>
+      <td class="len">${r.seconds > 0 ? `<span class="${lenOut(r) ? "b SKIP" : ""}" title="${lenOut(r) ? "Shorter than 1 minute or longer than 10 minutes: check this track" : ""}">${mmss(r.seconds)}</span>` : '<span class="muted">–</span>'}</td>
       <td class="small"><span class="b ${r.kind === "wav" ? "CONVERT" : low ? "SKIP" : "OK"}">${esc(r.bitrate_text || "?")}</span>${S.q ? `<div id="q${r.id}" style="margin-top:4px"><span class="muted">quality…</span></div>` : ""}</td>
       <td id="act${r.id}"></td>${EXTRA.map(([k]) => `<td class="small">${esc(r[k])}</td>`).join("")}</tr>`;
   }).join("");
   S.rows.forEach(updateRow); applyFilter(); summary();
 }
 function applyFilter() { S.rows.forEach(r => $("tr" + r.id).classList.toggle("hidden", !visible(r))); }
-// Year cell: same chips as the BPM & Fixes tab (gray kept, blue new, amber replaced, struck-through old, dashed cleared, N/A) + pencil to edit
+// Year cell: shows the tag and lets you type one by hand (pencil). Automatic lookups happen on the BPM & Fixes tab.
 const tg = (cls, text, title) => `<span class="tg ${cls}" title="${esc(title || "")}">${esc(text)}</span>`;
 function renderYear(r) {
   if (S.yearEditing === r.id) return;
@@ -220,9 +239,9 @@ function renderYear(r) {
   if (p.year_write != null) {
     const how = p.year_note === "edited" ? "edited by you" : p.year_note;
     if (!p.year_write) h = tg("old cleared", cur, p.year_note);
-    else h = (cur ? tg("old", cur, "current tag") + "→ " + tg("replaced", p.year_write, how) : tg("new", p.year_write, how === "MusicBrainz" ? "filled from MusicBrainz: the tag was empty" : how));
+    else h = (cur ? tg("old", cur, "current tag") + "→ " + tg("replaced", p.year_write, how) : tg("new", p.year_write, how));
   } else if (cur) h = tg("kept", cur, "kept unless you edit it");
-  else h = (S.yearWanted && !S.yearDone.has(r.id) && S.yearTodo.has(r.id)) ? '<span class="muted" title="looking up on MusicBrainz">…</span>' : tg("na", "N/A", "no exact MusicBrainz match with a date");
+  else h = tg("na", "–", "no year tag: fill it on the BPM & Fixes tab");
   if (!res && !S.done) h += `<button class="pen" title="Edit year" data-pen="${r.id}">✎</button>`;
   td.innerHTML = h;
 }
@@ -331,6 +350,57 @@ $("apply").onclick = async () => {
   finally { $("progress").classList.add("hidden"); }
 };
 
+// ---- audio player ------------------------------------------------------
+const A = $("audio"); let cur = null, dragging = false;
+const playable = () => S.rows.filter(r => !r.error && visible(r)).map(r => r.id);
+function stopAudio() { A.pause(); A.removeAttribute("src"); A.load(); cur = null; $("npTitle").textContent = "Press ▶ on a track to preview it"; $("npTime").textContent = "0:00 / 0:00"; $("scrub").value = 0; }
+function playRow(i) {
+  if (!S.job) return;
+  if (cur === i) { A.paused ? A.play().catch(() => {}) : A.pause(); return; }
+  const r = S.rows[i]; if (!r) return;
+  cur = i; A.src = `/api/convert/audio?id=${S.job}&row=${i}`; A.play().catch(() => {});
+  $("npTitle").textContent = `${r.artist ? r.artist + " – " : ""}${r.title || r.name}`;
+  markPlaying();
+}
+function markPlaying() {
+  document.querySelectorAll("#rows tr").forEach(tr => tr.classList.toggle("playing", +tr.dataset.id === cur));
+  document.querySelectorAll("button.play").forEach(b => { const on = +b.dataset.play === cur; b.classList.toggle("on", on); b.textContent = on && !A.paused ? "⏸" : "▶"; });
+  $("pPlay").textContent = A.paused ? "▶" : "⏸";
+}
+function step(d) {
+  const list = playable();
+  let k = list.indexOf(cur); k = k < 0 ? (d > 0 ? 0 : list.length - 1) : k + d;
+  if (k >= 0 && k < list.length) playRow(list[k]);
+}
+function seek(dt) { if (cur !== null && isFinite(A.duration)) A.currentTime = Math.min(Math.max(A.currentTime + dt, 0), A.duration); }
+A.onplay = A.onpause = markPlaying;
+A.onended = () => step(1);
+A.onerror = () => { if (cur !== null) $("npTitle").textContent = "Cannot play this file (moved, renamed or not readable)."; };
+A.ontimeupdate = A.onloadedmetadata = () => {
+  if (!dragging && A.duration) $("scrub").value = Math.round(A.currentTime / A.duration * 1000);
+  $("npTime").textContent = `${mmss(A.currentTime)} / ${mmss(A.duration)}`;
+};
+$("scrub").onpointerdown = () => dragging = true;
+$("scrub").onchange = $("scrub").onpointerup = () => dragging = false;
+$("scrub").oninput = e => { if (A.duration) A.currentTime = e.target.value / 1000 * A.duration; };
+$("pPlay").onclick = () => cur === null ? step(1) : playRow(cur);
+$("pPrev").onclick = () => step(-1); $("pNext").onclick = () => step(1);
+$("pBack").onclick = () => seek(-30); $("pFwd").onclick = () => seek(30);
+$("rows").addEventListener("click", e => { const b = e.target.closest("button.play"); if (b) playRow(+b.dataset.play); });
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !S.job || $("results").classList.contains("hidden")) return;
+  const t = e.target;
+  if (t.matches && t.matches("input[type=text],input[type=search],select,textarea")) return;
+  const k = e.key;
+  const acted = k === " " ? ($("pPlay").onclick(), true)
+    : k === "ArrowLeft" ? (seek(e.shiftKey ? -5 : -30), true)
+    : k === "ArrowRight" ? (seek(e.shiftKey ? 5 : 30), true)
+    : (k === "n" || k === "N") ? (step(1), true)
+    : (k === "p" || k === "P") ? (step(-1), true)
+    : /^[0-9]$/.test(k) && cur !== null && A.duration ? (A.currentTime = A.duration * (+k) / 10, true) : false;
+  if (acted) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }
+});
+
 // ---- sidebar -----------------------------------------------------------
 function markSide() { S.rows.forEach(r => $("tr" + r.id).classList.toggle("sel", S.active === r.id)); }
 // open by default, except on narrow screens; the choice is remembered
@@ -359,6 +429,6 @@ $("rows").addEventListener("click", async e => {
 });
 </script>
 <script src="/columns.js"></script>
-<script>window.COLS = DJColumns.init({table: document.querySelector("#results table"), key: "import3"});</script>
+<script>window.COLS = DJColumns.init({table: document.querySelector("#results table"), key: "import4"});</script>
 </body>
 </html>

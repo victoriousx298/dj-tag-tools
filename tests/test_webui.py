@@ -117,6 +117,22 @@ class WebUiTests(unittest.TestCase):
             self.assertEqual(s, 200); self.assertEqual(json.loads(b)["changed"], 1)
             sg.assert_called_once_with([(0, "a", "Hip-Hop", "Hip Hop")])
 
+    def test_import_audio_route_streams_with_ranges(self):
+        d = Path(tempfile.mkdtemp()); f = d / "a.mp3"; f.write_bytes(bytes(range(200)))
+        txt = d / "n.txt"; txt.write_text("x")
+        job = webui.convert_web.CJob(d, False)
+        job.rows = [{"path": str(f)}, {"path": str(txt)}]
+        webui.convert_web.JOBS[job.id] = job
+        s, b = self.req("GET", f"/api/convert/audio?id={job.id}&row=0")
+        self.assertEqual((s, len(b)), (200, 200))
+        c = http.client.HTTPConnection("127.0.0.1", self.port)
+        c.request("GET", f"/api/convert/audio?id={job.id}&row=0", headers={"Host": f"127.0.0.1:{self.port}", "Range": "bytes=10-19"})
+        r = c.getresponse(); body = r.read()
+        self.assertEqual((r.status, body, r.getheader("Content-Range")), (206, bytes(range(10, 20)), "bytes 10-19/200"))
+        self.assertEqual(self.req("GET", f"/api/convert/audio?id={job.id}&row=1")[0], 404)   # not an audio file
+        self.assertEqual(self.req("GET", f"/api/convert/audio?id={job.id}&row=9")[0], 404)
+        self.assertEqual(self.req("GET", f"/api/convert/audio?id={job.id}")[0], 404)         # no row given
+
 
 if __name__ == "__main__":
     unittest.main()

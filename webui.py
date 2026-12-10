@@ -435,39 +435,9 @@ class Handler(BaseHTTPRequestHandler):
                 path = job.rows_json()[idx - 1]["path"] if job and 1 <= idx <= len(job.entries) else None
             except (ValueError, IndexError):
                 path = None
-            if not path or not os.path.isfile(path) or not path.lower().endswith(".mp3"):
+            if not path or not path.lower().endswith(".mp3"):
                 return self._json(404, {"error": "no audio"})
-            size, start, end, code = os.path.getsize(path), 0, None, 200
-            m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", ""))
-            if m and size:
-                if m.group(1):
-                    start = int(m.group(1)); end = int(m.group(2)) if m.group(2) else size - 1
-                elif m.group(2):
-                    start = max(size - int(m.group(2)), 0); end = size - 1
-                end = min(end if end is not None else size - 1, size - 1)
-                if start > end:
-                    self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.end_headers(); return
-                code = 206
-            else:
-                end = size - 1
-            self.send_response(code)
-            self.send_header("Content-Type", "audio/mpeg")
-            self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Content-Length", str(max(end - start + 1, 0)))
-            if code == 206:
-                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-            self.end_headers()
-            try:
-                with open(path, "rb") as f:
-                    f.seek(start); left = end - start + 1
-                    while left > 0:
-                        chunk = f.read(min(65536, left))
-                        if not chunk:
-                            break
-                        self.wfile.write(chunk); left -= len(chunk)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            return
+            return convert_web.send_audio(self, path)
         if u.path == "/api/job":
             job = JOBS.get(parse_qs(u.query).get("id", [""])[0])
             return self._json(200, job.to_json()) if job else self._json(404, {"error": "unknown job"})
