@@ -169,6 +169,23 @@ class WebUiTests(unittest.TestCase):
         job.state = "ready"
         self.assertTrue(all(r["wait"] == {} for r in job.to_json()["rows"]))
 
+    def test_music_rating_and_add_to_playlist(self):
+        from unittest import mock
+        import music_app
+        with mock.patch.object(music_app, "_osa", return_value={"rating": 80}) as o:
+            self.assertEqual(music_app.set_rating("ABC", 4), 80); o.assert_called_with("rate", "ABC", "80")
+            music_app.set_rating("ABC", 3.5); o.assert_called_with("rate", "ABC", "70")
+            music_app.set_rating("ABC", 9); o.assert_called_with("rate", "ABC", "100")   # clamped
+        h = {"X-DJ-Tools": "1"}
+        with mock.patch.object(webui.music_app, "set_rating", return_value=60) as sr, \
+             mock.patch.object(webui.music_app, "add_to_playlist", return_value="exists") as ap:
+            s, b = self.req("POST", "/api/music/rating", h, json.dumps({"track": "T", "stars": 3}).encode())
+            self.assertEqual((s, json.loads(b)["rating"]), (200, 60)); sr.assert_called_once_with("T", 3)
+            s, b = self.req("POST", "/api/music/addtoplaylist", h, json.dumps({"track": "T", "playlist": "P"}).encode())
+            self.assertEqual((s, json.loads(b)["status"]), (200, "exists")); ap.assert_called_once_with("T", "P")
+            self.assertEqual(self.req("POST", "/api/music/rating", h, b"{}")[0], 400)
+        self.assertEqual(self.req("POST", "/api/music/rating", None, b"{}")[0], 403)   # needs the tool header
+
 
 if __name__ == "__main__":
     unittest.main()

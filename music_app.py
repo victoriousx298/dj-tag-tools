@@ -21,10 +21,26 @@ function run(argv) {
   const m = Application("Music");
   const mode = argv[0];
   if (mode === "playlists") {  // names only: no track counts, no folder walk (both are slow)
-    const all = m.playlists, cls = all.class(), ids = all.persistentID(), names = all.name();
+    const up = m.userPlaylists, ids = up.persistentID(), names = up.name(), smart = up.smart(), kind = up.specialKind();
     const out = [];
-    for (let i = 0; i < ids.length; i++) if (cls[i] === "userPlaylist") out.push({id: ids[i], name: names[i]});
+    for (let i = 0; i < ids.length; i++)   // "add": a normal playlist a track can be added to (not smart, not the library itself)
+      out.push({id: ids[i], name: names[i], add: !smart[i] && kind[i] === "none"});
     return JSON.stringify({playlists: out});
+  }
+  if (mode === "rate") {  // argv[1] = track persistentID, argv[2] = rating 0..100 (20 per star)
+    const hit = m.libraryPlaylists[0].tracks.whose({persistentID: argv[1]});
+    if (!hit.length) throw new Error("track not found in Music");
+    hit[0].rating = parseInt(argv[2], 10);
+    return JSON.stringify({rating: hit[0].rating()});
+  }
+  if (mode === "addto") {  // argv[1] = track persistentID, argv[2] = playlist persistentID
+    const hit = m.libraryPlaylists[0].tracks.whose({persistentID: argv[1]});
+    if (!hit.length) throw new Error("track not found in Music");
+    const pl = m.userPlaylists.whose({persistentID: argv[2]});
+    if (!pl.length) throw new Error("playlist not found in Music");
+    if (pl[0].tracks.whose({persistentID: argv[1]}).length) return JSON.stringify({status: "exists"});
+    m.duplicate(hit[0], {to: pl[0]});
+    return JSON.stringify({status: "added"});
   }
   if (mode === "genres") {  // one bulk read of every track's genre, only when asked for
     const tr = m.libraryPlaylists[0].tracks;
@@ -57,11 +73,11 @@ function run(argv) {
   }
   const hours = parseFloat(argv[2] || "0");
   if (hours > 0) tr = tr.whose({dateAdded: {">": new Date(Date.now() - hours * 3600e3)}});  // filtered inside Music
-  const nm = tr.name(), ar = tr.artist(), lo = tr.location(), da = tr.dateAdded();
+  const nm = tr.name(), ar = tr.artist(), lo = tr.location(), da = tr.dateAdded(), pid = tr.persistentID(), rt = tr.rating();
   const out = [];
   for (let i = 0; i < nm.length; i++) {
     out.push({Name: nm[i] || "", Artist: ar[i] || "", Location: lo[i] ? String(lo[i]) : "",
-              Added: da[i] ? da[i].toISOString() : ""});
+              Added: da[i] ? da[i].toISOString() : "", PersistentID: pid[i], Rating: rt[i] || 0});
   }
   return JSON.stringify(out);
 }
@@ -126,3 +142,14 @@ def set_genres(changes: list[tuple]) -> dict:
         r = _osa("setgenres", json.dumps(changes[i:i + 400]))
         done += r["done"]; skipped += r["skipped"]
     return {"done": done, "skipped": skipped}
+
+
+def set_rating(track_id: str, stars: float) -> int:
+    """Set a track's rating in Music (0 = none, 5 = five stars, halves allowed). Returns the stored 0..100 value."""
+    value = max(0, min(100, int(round(float(stars) * 2)) * 10))
+    return _osa("rate", track_id, str(value))["rating"]
+
+
+def add_to_playlist(track_id: str, playlist_id: str) -> str:
+    """Add a library track to a normal playlist. 'added' or 'exists' (already in it, nothing done)."""
+    return _osa("addto", track_id, playlist_id)["status"]

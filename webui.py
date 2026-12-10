@@ -104,6 +104,7 @@ class Job:
         self.want_year, self.want_cleanup = opts["year"], opts["cleanup"]
         self.overwrite = opts["overwrite"]
         self.want_quality = opts["quality"]
+        self.from_music = False      # entries came from the Music app: they carry a persistent ID (ratings, add to playlist)
         self.state = "running"       # running | ready | applying | done | error
         self.message = "Starting…"
         self.done = self.total = 0
@@ -126,7 +127,7 @@ class Job:
     def to_json(self) -> dict:
         d = {"id": self.id, "state": self.state, "message": self.message, "done": self.done,
              "total": self.total, "error": self.error, "backup_dir": self.backup_dir,
-             "want": {"bpm": self.want_bpm, "genre": self.want_genre, "year": self.want_year, "cleanup": self.want_cleanup, "quality": self.want_quality, "length": True},
+             "want": {"bpm": self.want_bpm, "genre": self.want_genre, "year": self.want_year, "cleanup": self.want_cleanup, "quality": self.want_quality, "length": True, "rating": self.from_music, "plist": self.from_music},
              "max_genres": MAX_GENRES, "q_running": self.q_running, "q_done": self.q_done, "q_total": self.q_total}
         if self.state in ("ready", "applying", "done") or (self.state == "running" and self.entries):
             d["rows"] = self.rows_json()   # while running: the track list with a live status per analysis
@@ -149,6 +150,8 @@ class Job:
                 if want and self.state == "running" and (obj is None or (kind != "bpm" and obj.action == "")):
                     wait[kind] = "waiting" if obj is None else "working"
             row["wait"] = wait
+            if self.from_music and e.get("PersistentID"):
+                row["pid"], row["rating"] = e["PersistentID"], e.get("Rating", 0)
             row["quality"] = self.quality.get(i + 1)
             row["ext"], row["seconds"] = media_info(row["path"])
             if b and self.want_bpm:
@@ -184,6 +187,7 @@ def run_preview(job: Job, upload: bytes | None, playlist_id: str | None,
         if music is not None:
             job.progress(0, 0, "Reading tracks from the Music app…")
             job.entries = music_app.entries(music["playlist"], music["hours"])
+            job.from_music = True
             if not job.entries:
                 raise ValueError("no tracks with a file on this Mac match (check the playlist and the 'added' filter)")
         elif playlist_id:
@@ -509,6 +513,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         if convert_web.handle_post(self, u, q, body):
             return
+        if u.path in ("/api/music/rating", "/api/music/addtoplaylist"):
+            try:
+                d = json.loads(body or b"{}")
+                if u.path.endswith("rating"):
+                    return self._json(200, {"rating": music_app.set_rating(str(d["track"]), d["stars"])})
+                return self._json(200, {"status": music_app.add_to_playlist(str(d["track"]), str(d["playlist"]))})
+            except (KeyError, ValueError, TypeError) as e:
+                return self._json(400, {"error": f"bad request: {e}"})
+            except SystemExit as e:
+                return self._json(500, {"error": str(e.code)})
         if u.path.startswith("/api/genretool/"):
             return self._genretool(u.path.rsplit("/", 1)[1], body)
         if u.path == "/api/preview":
