@@ -247,6 +247,28 @@ class WebUiTests(unittest.TestCase):
                 self.assertEqual(waveform.get(f), p)   # second call: memory, no new analysis
             self.assertFalse(Path(waveform.__file__).with_name(".waveform_cache").exists())   # nothing is written to disk
 
+    def test_wikipedia_genre_lookup(self):
+        import wikipedia_genre as w
+        song = ("{{Infobox song\n| name = Umbrella\n| artist = [[Rihanna]]\n"
+                "| genre = {{hlist|[[Pop music|Pop]]|[[Hip hop music|hip hop]]|[[R&B]]<ref name=\"a\">x</ref>}}\n}}\nUmbrella is a song by Rihanna.")
+        artist = "{{Infobox musical artist\n| name = Flume\n| genre = * [[Electronic music|Electronic]]\n* [[Future bass]]\n}}"
+        self.assertEqual(w.parse_genres(w.infobox_params(song, ("song",))["genre"]), ["Pop", "Hip hop", "R&B"])
+        self.assertEqual(w.parse_genres("[[Electropop]], [[dance-pop]]<br />[[Synth-pop]]{{efn|note}}"), ["Electropop", "Dance-pop", "Synth-pop"])
+        self.assertEqual((w.clean_title("Umbrella (Remix)"), w.clean_title("Titanium (feat. Sia)"), w.clean_artist("Avicii feat. Aloe Blacc")), ("Umbrella", "Titanium", "Avicii"))
+
+        def fake(pages):
+            def fetch(params):
+                if params.get("list") == "search":
+                    return {"query": {"search": [{"title": t} for t in pages]}}
+                return {"query": {"pages": [{"title": t, "revisions": [{"slots": {"main": {"content": c}}}]} for t, c in pages.items()]}}
+            return fetch
+        r = w.lookup("Rihanna", "Umbrella (Remix)", fake({"Umbrella (song)": song}))
+        self.assertEqual((r["source"], r["genres"]), ("song", ["Pop", "Hip hop", "R&B"]))
+        r = w.lookup("Flume", "Unknown Track", fake({"Flume (musician)": artist}))   # no song page: the artist's genres, flagged as such
+        self.assertEqual((r["source"], r["genres"]), ("artist", ["Electronic", "Future bass"]))
+        r = w.lookup("Nobody", "Nothing", fake({}))
+        self.assertEqual((r["source"], r["genres"]), (None, []))
+
 
 if __name__ == "__main__":
     unittest.main()

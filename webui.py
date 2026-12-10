@@ -32,6 +32,7 @@ import genre_suggest as genre_tool
 import music_app
 import playlist_suggest
 import waveform
+import wikipedia_genre
 import rekordbox_bpm_sync as bpm_tool
 import tag_cleanup as cleanup_tool
 import quality_tool
@@ -480,6 +481,12 @@ class Handler(BaseHTTPRequestHandler):
                     st = MUSIC_CACHE["sugg"] = {"state": "building", "index": None, "error": ""}
                     threading.Thread(target=build_suggest_index, args=(st,), daemon=True).start()
             return self._json(200, {"state": st["state"], "error": st["error"]})
+        if u.path == "/api/wikipedia/genre":  # one click = one lookup; only the artist and title go to Wikipedia
+            q = parse_qs(u.query)
+            try:
+                return self._json(200, wikipedia_genre.lookup(q.get("artist", [""])[0], q.get("title", [""])[0]))
+            except Exception as e:
+                return self._json(502, {"error": str(e)[:300]})
         if u.path == "/api/music/membership":  # which playlists already hold this track
             try:
                 return self._json(200, {"ids": music_app.track_playlists(parse_qs(u.query).get("track", [""])[0])})

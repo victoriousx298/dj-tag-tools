@@ -48,6 +48,9 @@
   .gc small { opacity:.7; margin-left:4px; }
   .gc.high { border-color:var(--ok); } .gc.high.on { background:var(--okbg); color:var(--ok); }
   .gc.medium { border-color:var(--warn); border-style:dashed; } .gc.medium.on { background:var(--warnbg); color:var(--warn); border-style:solid; }
+  .gc.wsong { border-color:var(--ok); border-style:dashed; } .gc.wsong.on { background:var(--okbg); color:var(--ok); border-style:solid; }   /* legend: “confirmed” green, dashed */
+  .gc.wart { border-color:var(--warn); border-style:dashed; font-style:italic; } .gc.wart.on { background:var(--warnbg); color:var(--warn); border-style:solid; }   /* legend: amber dashed = lower confidence */
+  button.wiki { padding:2px 9px; font-size:12px; } .wikiline { font-size:12px; margin-top:3px; }
   .gc.custom { border-color:var(--cust); } .gc.custom.on { background:var(--custbg); color:var(--cust); }
   .gc:not(.on) { opacity:.6; } .gc.locked { cursor:default; }
   .gc.on::before { content:"✓ "; }
@@ -364,7 +367,7 @@ function render() {
   $("legend").replaceChildren(...(W.genre || W.year || W.bpm ? [tg("kept", "existing tag stays"), tg("replaced", "existing tag replaced"), tg("new", "empty tag filled"),
     tg("mb same", "confirmed by MusicBrainz / Rekordbox"), tg("na", "nothing found"), tg("mb diff", "source differs (shown only, never written)"), "✎ edit a tag, click an amber Rekordbox BPM to use it.  "] : []),
     ...(W.genre ? ["Genre cards: ", el("span", {class: "gc locked"}, "your current tag (click to remove)"), " ", el("span", {class: "gc high on"}, "high confidence (pre-selected)"), " ",
-      el("span", {class: "gc medium"}, "medium (click to add)"), " ", el("span", {class: "gc custom on"}, "your own"), ` Click any card to select or deselect it, up to ${data.max_genres} per track.`] : []));
+      el("span", {class: "gc medium"}, "medium (click to add)"), " ", el("span", {class: "gc custom on"}, "your own"), " ", el("span", {class: "gc wsong"}, "Wikipedia: this song"), " ", el("span", {class: "gc wart"}, "Wikipedia: the artist (lower confidence)"), ` Click any card to select or deselect it, up to ${data.max_genres} per track.`] : []));
 
   const needle = $("search").value.trim().toLowerCase(), only = $("onlyChanges").checked, body = $("rows"); body.replaceChildren();
   visible = [];
@@ -702,7 +705,7 @@ function genreCell(r, locked) {
   const cards = S.cards[r.index], box = el("div", {class: "cards"});
   cards.forEach(c => {
     const card = el("span", {class: `gc ${c.kind}${c.on ? " on" : ""}${locked ? " locked" : ""}`,
-                             title: c.kind === "kept" ? "current tag: click to remove it" : c.kind === "high" ? `high confidence, ${c.votes} votes` : c.kind === "medium" ? `medium confidence, ${c.votes} votes` : "added by you"},
+                             title: c.kind === "wsong" ? `from the Wikipedia page of this song${c.src ? " (" + c.src + ")" : ""}` : c.kind === "wart" ? `from the Wikipedia page of the ARTIST${c.src ? " (" + c.src + ")" : ""}: lower confidence` : c.kind === "kept" ? "current tag: click to remove it" : c.kind === "high" ? `high confidence, ${c.votes} votes` : c.kind === "medium" ? `medium confidence, ${c.votes} votes` : "added by you"},
                     c.name, c.votes ? el("small", {}, c.votes) : null);
     if (!locked && c.kind === "custom") {   // genres you added yourself can be deleted, not just unselected
       const x = el("span", {class: "gx", title: "delete this genre"}, "×");
@@ -744,10 +747,32 @@ function genreCell(r, locked) {
     add.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); commit(add.value); } };
     GenreBox.attach(add, {names: libGenres, onPick: n => commit(n)});
     box.append(add);
+    const wb = el("button", {class: "wiki", title: "Look this song up on Wikipedia and offer the genres from its page (the artist's genres if the song has none). Only artist and title are sent."}, r.wiki ? "Wikipedia ↻" : "Wikipedia");
+    wb.onclick = () => wikiLookup(r, wb);
+    box.append(wb);
+  }
+  if (r.wiki) {
+    const w = r.wiki, line = el("div", {class: "muted wikiline"});
+    if (w.source) line.append(w.source === "song" ? "Wikipedia, song: " : "Wikipedia has no genre for the song. Artist: ", el("a", {href: w.url, target: "_blank", rel: "noopener"}, w.page + " ↗"));
+    else line.append("Nothing on Wikipedia for this track. ", el("a", {href: w.search_url, target: "_blank", rel: "noopener"}, "Search there ↗"));
+    put(out, line);
   }
   put(out, box);
   if (g.ignored.length) put(out, el("div", {class: "muted", title: "Low-confidence candidates are not offered"}, "ignored (low): " + g.ignored.slice(0, 3).join(", ")));
   return out;
+}
+
+/* Wikipedia: genres from the song's infobox, else from the artist's. They are added as unselected cards; you tick the ones you want. */
+async function wikiLookup(r, btn) {
+  btn.disabled = true; btn.textContent = "Looking it up…";
+  try {
+    const x = await fetch(`/api/wikipedia/genre?artist=${encodeURIComponent(r.artist || "")}&title=${encodeURIComponent(r.title || "")}`);
+    const j = await x.json(); if (!x.ok) throw new Error(j.error);
+    r.wiki = j;
+    const cards = S.cards[r.index], have = new Set(cards.map(c => c.name.toLowerCase()));
+    for (const g of j.genres) if (!have.has(g.toLowerCase())) cards.push({name: g, kind: j.source === "song" ? "wsong" : "wart", votes: 0, on: false, src: j.page});
+    render();
+  } catch (e) { btn.disabled = false; btn.textContent = "Wikipedia"; showError("Wikipedia lookup failed: " + e.message); }
 }
 
 function cleanupCell(r, locked) {
