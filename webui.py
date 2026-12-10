@@ -126,7 +126,7 @@ class Job:
     def to_json(self) -> dict:
         d = {"id": self.id, "state": self.state, "message": self.message, "done": self.done,
              "total": self.total, "error": self.error, "backup_dir": self.backup_dir,
-             "want": {"bpm": self.want_bpm, "genre": self.want_genre, "year": self.want_year, "cleanup": self.want_cleanup, "quality": self.want_quality},
+             "want": {"bpm": self.want_bpm, "genre": self.want_genre, "year": self.want_year, "cleanup": self.want_cleanup, "quality": self.want_quality, "length": True},
              "max_genres": MAX_GENRES, "q_running": self.q_running, "q_done": self.q_done, "q_total": self.q_total}
         if self.state in ("ready", "applying", "done"):
             d["rows"] = self.rows_json()
@@ -394,6 +394,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"error": str(e.code)})
             except Exception as e:
                 return self._json(500, {"error": f"{type(e).__name__}: {e}"})
+        if u.path in ("/leaveguard.js", "/genrebox.js"):
+            return self._send(200, (ROOT / "web" / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
+        if u.path == "/api/genretool/names":  # genres used in the Music library (for the genre dropdowns); read once, then cached
+            try:
+                if "names" not in MUSIC_CACHE or parse_qs(u.query).get("refresh"):
+                    MUSIC_CACHE["names"] = genre_clean.name_counts(music_app.read_genres())
+                return self._json(200, {"genres": MUSIC_CACHE["names"]})
+            except SystemExit as e:
+                return self._json(500, {"error": str(e.code)})
         if u.path == "/genres":
             return self._send(200, GENRES_PAGE.read_bytes(), "text/html; charset=utf-8")
         if u.path == "/api/genretool/scan":  # reads every track's genre from Music; only runs when asked for
@@ -453,7 +462,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(files[-1].read_text())
                 res = music_app.set_genres([(i, pid, new, old) for i, pid, old, new in data["changes"]])
                 files[-1].rename(files[-1].with_suffix(".undone"))
-                GENRE_ROWS.clear()
+                GENRE_ROWS.clear(); MUSIC_CACHE.pop("names", None)
                 return self._json(200, {"restored": res["done"], "skipped": len(res["skipped"])})
             if rows is None:
                 return self._json(400, {"error": "read the genres first"})
@@ -469,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
                 bf = BACKUP_ROOT / f"genre_changes_{datetime.now():%Y%m%d_%H%M%S}.json"
                 bf.write_text(json.dumps({"changes": [[i, pid, o, nw] for i, pid, o, nw, _, _ in changes]}))
                 res = music_app.set_genres([(i, pid, o, nw) for i, pid, o, nw, _, _ in changes])
-                GENRE_ROWS.clear()  # the scan is outdated now
+                GENRE_ROWS.clear(); MUSIC_CACHE.pop("names", None)  # the scan is outdated now
                 return self._json(200, {"changed": res["done"], "skipped": len(res["skipped"]), "backup": str(bf)})
             return self._json(404, {"error": "unknown action"})
         except SystemExit as e:

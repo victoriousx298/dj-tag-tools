@@ -100,7 +100,7 @@
 </head>
 <body>
 <main>
-  <nav style="display:flex;gap:6px;margin-bottom:18px"><a href="/" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Import</a><a href="/bpm" style="padding:7px 14px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none">BPM &amp; Fixes</a><a href="/genres" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Genres</a><a href="/setup" style="margin-left:auto;padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Setup</a></nav>
+  <nav style="display:flex;gap:6px;margin-bottom:18px"><a href="/" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Import</a><a href="/bpm" style="padding:7px 14px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none">BPM &amp; Genres</a><a href="/genres" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Genres</a><a href="/setup" style="margin-left:auto;padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Setup</a></nav>
   <h1>DJ Tag Tools</h1>
   <p class="sub">Copy Rekordbox BPM, years and MusicBrainz genres into your MP3 tags. You always see a preview first; nothing changes until you press “Write changes”.</p>
 
@@ -169,12 +169,13 @@
         <button id="csv">Download CSV</button>
         <span class="muted" id="qNote"></span>
       </div>
-      <table><thead><tr><th>#</th><th>Track</th><th data-col="quality" title="Frequency cutoff of the audio, like read from a Spek spectrogram. Low = poor-quality source.">Quality</th><th data-col="bpm">BPM</th><th data-col="year">Year</th><th data-col="genre">Genres</th><th data-col="cleanup">Cleanup</th></tr></thead><tbody id="rows"></tbody></table>
+      <table><thead><tr><th>#</th><th>Track</th><th data-col="quality" title="Frequency cutoff of the audio, like read from a Spek spectrogram. Low = poor-quality source.">Quality</th><th data-col="length" title="Track length. Amber = shorter than 1 minute or longer than 10 minutes.">Length</th><th data-col="bpm">BPM</th><th data-col="year">Year</th><th data-col="genre">Genres</th><th data-col="cleanup">Cleanup</th></tr></thead><tbody id="rows"></tbody></table>
     </div>
     <div class="apply" id="applyBar"><span id="applyText"></span><button class="primary" id="apply">Write changes</button></div>
   </div>
 </main>
-<datalist id="genreList"></datalist>
+<script src="/leaveguard.js"></script>
+<script src="/genrebox.js"></script>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -261,7 +262,10 @@ fetch("/api/config").then(r => r.json()).then(c => {
   if (!c.contact_set) notes.push("No MusicBrainz contact set (optional, see README).");
   if (notes.length) { $("cfgNote").textContent = notes.join(" "); $("cfgNote").classList.remove("hidden"); }
 }).catch(() => {});
-fetch("/api/genres").then(r => r.json()).then(j => $("genreList").replaceChildren(...j.genres.map(g => el("option", {value: g})))).catch(() => {});
+// genres from your Music library for the "+ add genre" dropdown (read once, on first use); falls back to the official MusicBrainz list
+let libCache;
+const libGenres = () => libCache || (libCache = fetch("/api/genretool/names").then(r => r.ok ? r.json() : Promise.reject()).then(j => j.genres)
+  .catch(() => fetch("/api/genres").then(r => r.json()).then(j => j.genres.map(n => ({name: n, count: 0}))).catch(() => [])));
 
 /* ---- run preview ---- */
 function showError(msg) { $("error").textContent = msg; $("error").classList.toggle("hidden", !msg); }
@@ -310,6 +314,12 @@ function initSelections() {
       S.cards[r.index] = [...r.genre.high.map(g => ({name: g.genre, kind: "high", votes: g.votes, on: true})),
                           ...r.genre.medium.map(g => ({name: g.genre, kind: "medium", votes: g.votes, on: g.on}))];
   }
+  S.base = sig();
+}
+// what the user could lose: a signature of every selection / edit, compared with the state right after the preview was built
+function sig() {
+  return JSON.stringify([[...S.bpm].sort(), [...S.year].sort(), S.bpmSet, S.yearSet, Object.entries(S.cleanup).map(([k, v]) => [k, [...v].sort()]),
+                         Object.entries(S.cards).map(([k, v]) => [k, v.map(c => [c.name, c.on])])]);
 }
 const onCount = idx => (S.cards[idx] || []).filter(c => c.on).length;
 
@@ -325,9 +335,10 @@ function render() {
                           ["Only a medium genre", cnt(r => !r.genre.high.length && r.genre.medium.length && r.genre.editable && !r.genre.existing)]);
   if (W.cleanup) chips.push(["Tag fixes", cnt(r => r.cleanup.changes.length)]);
   $("chips").replaceChildren(...chips.map(([k, v]) => el("span", {class: "chip"}, k + ": ", el("b", {}, v))));
-  $("legend").replaceChildren(...(W.genre || W.year || W.bpm ? [tg("kept", "gray"), " existing tag stays  ", tg("replaced", "amber"), " existing tag replaced  ", tg("new", "blue"), " empty tag filled  ",
-    tg("mb same", "green dashed"), " tag confirmed by MusicBrainz / Rekordbox  ", tg("na", "N/A"), " nothing found  ", "✎ edit a tag, click an amber Rekordbox BPM to use it.  ", tg("mb diff", "amber dashed"), " source differs (shown only, never written).  "] : []),
-    document.createTextNode(W.genre ? `Genre cards: gray = your current tag (click to remove), green = high confidence (pre-selected), dashed amber = medium (the best one is pre-selected when there is no high one; click others to add), purple = your own. Click any card to select or deselect it, up to ${data.max_genres} per track.` : ""));
+  $("legend").replaceChildren(...(W.genre || W.year || W.bpm ? [tg("kept", "existing tag stays"), tg("replaced", "existing tag replaced"), tg("new", "empty tag filled"),
+    tg("mb same", "confirmed by MusicBrainz / Rekordbox"), tg("na", "nothing found"), tg("mb diff", "source differs (shown only, never written)"), "✎ edit a tag, click an amber Rekordbox BPM to use it.  "] : []),
+    ...(W.genre ? ["Genre cards: ", el("span", {class: "gc locked"}, "your current tag (click to remove)"), " ", el("span", {class: "gc high on"}, "high confidence (pre-selected)"), " ",
+      el("span", {class: "gc medium"}, "medium (click to add)"), " ", el("span", {class: "gc custom on"}, "your own"), ` Click any card to select or deselect it, up to ${data.max_genres} per track.`] : []));
 
   const needle = $("search").value.trim().toLowerCase(), only = $("onlyChanges").checked, body = $("rows"); body.replaceChildren();
   visible = [];
@@ -341,8 +352,9 @@ function render() {
     if (play) { play.dataset.row = r.index; play.onclick = () => playRow(r.index); visible.push(r.index); }
     const tr = el("tr", {}, el("td", {class: "n"}, r.index), el("td", {class: "track"}, el("b", {}, play, r.title || "(untitled)"), el("span", {}, r.artist || "")));
     tr.dataset.row = r.index;
-    const fl = flagReasons(r.ext, r.seconds);   // over 10 minutes or not an mp3
+    const fl = flagReasons(r.ext, r.seconds);   // length out of range or not an mp3
     if (fl.length) { tr.classList.add("flag"); tr.children[1].append(el("em", {class: "flagb", title: "Check this track: " + fl.join(", ")}, "⚠ " + fl.join(" · "))); }
+    { const lt = el("td", {class: "fit"}); lt.dataset.len = 1; tr.children[1].after(lt); fillLength(lt, r); }
     if (W.quality) { const qtd = el("td", {class: "q"}); qtd.dataset.row = r.index; tr.children[1].after(qtd); fillQuality(qtd, r); }
     if (W.bpm) tr.append(el("td", {class: "fit"}, bpmCell(r, locked)));
     if (W.year) tr.append(el("td", {class: "fit"}, yearCell(r, locked)));
@@ -350,7 +362,7 @@ function render() {
     if (W.cleanup) tr.append(el("td", {}, cleanupCell(r, locked)));
     body.append(tr);
   }
-  if (!body.children.length) body.append(el("tr", {}, el("td", {colSpan: 7, class: "muted"}, "Nothing to show with these filters.")));
+  if (!body.children.length) body.append(el("tr", {}, el("td", {colSpan: 8, class: "muted"}, "Nothing to show with these filters.")));
   markPlaying();
   updateApply();
   updateQuality();
@@ -396,9 +408,14 @@ const pendingBox = (checked, onoff) => { const c = el("input", {type: "checkbox"
 
 // Year: new (was empty) = green, replaced (was 1970) = amber, kept (real year stays) = blue.
 // Confirmed by MusicBrainz = only the green dashed chip. Cleared 1970 = only the struck-through amber dashed chip.
+const mmss = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+const lenOut = s => s > 0 && (s < 60 || s > 600);
+function fillLength(td, r) {
+  td.replaceChildren(r.seconds > 0 ? el("span", {class: lenOut(r.seconds) ? "tg replaced" : "", title: lenOut(r.seconds) ? "Shorter than 1 minute or longer than 10 minutes: check this track" : ""}, mmss(r.seconds)) : el("span", {class: "muted"}, "–"));
+}
 function flagReasons(ext, secs) {
   const out = [];
-  if (secs && secs > 600) out.push(`${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, "0")} long`);
+  if (lenOut(secs)) out.push(`${mmss(secs)} ${secs < 60 ? "short" : "long"}`);
   if (ext && ext !== ".mp3") out.push(ext.slice(1).toUpperCase() + " not mp3");
   return out;
 }
@@ -519,12 +536,11 @@ function genreCell(r, locked) {
     box.append(card);
   });
   if (!locked) {
-    const add = el("input", {type: "text", class: "addg", placeholder: "+ add genre", list: "genreList"});
+    const add = el("input", {type: "text", class: "addg", placeholder: "+ add genre (type 2 letters)"});
     add.ondragover = e => { if (S.drag && S.drag.row === r.index) e.preventDefault(); };   // drop on the box = move to the end
     add.ondrop = e => { e.preventDefault(); const d = S.drag; if (!d || d.row !== r.index) return; cards.splice(cards.indexOf(d.card), 1); cards.push(d.card); render(); };
-    add.onkeydown = e => {
-      if (e.key !== "Enter") return; e.preventDefault();
-      const v = add.value.replace(/\s+/g, " ").trim(); if (!v) return;
+    const commit = val => {
+      const v = String(val).replace(/\s+/g, " ").trim(); if (!v) return;
       const ex = cards.find(c => c.name.toLowerCase() === v.toLowerCase());
       if (ex) { if (!ex.on && onCount(r.index) < data.max_genres) ex.on = true; }
       else if (onCount(r.index) >= data.max_genres) { flash(`At most ${data.max_genres} genres per track.`); return; }
@@ -532,6 +548,8 @@ function genreCell(r, locked) {
       render();
       const again = document.querySelector(`#rows tr[data-row="${r.index}"] .addg`); if (again) again.focus();   // add the next genre right away
     };
+    add.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); commit(add.value); } };
+    GenreBox.attach(add, {names: libGenres, onPick: n => commit(n)});
     box.append(add);
   }
   put(out, box);
@@ -577,14 +595,23 @@ function updateApply() {
 }
 ["search", "onlyChanges"].forEach(i => $(i).oninput = () => data && render());
 
-$("apply").onclick = async () => {
-  if (!confirm("Write the selected tags into your MP3 files?\nEvery changed file is backed up first.")) return;
+async function doApply(wait) {
+  if (!confirm("Write the selected tags into your MP3 files?\nEvery changed file is backed up first.")) return false;
   const cleanup = {}; for (const [k, v] of Object.entries(S.cleanup)) if (v.size) cleanup[k] = [...v];
   const body = JSON.stringify({bpm: [...S.bpm], year: [...S.year], genre: genreSelection(), cleanup, bpm_set: S.bpmSet, year_set: S.yearSet});
   const r = await fetch("/api/apply?id=" + job, {method: "POST", headers: {...H, "Content-Type": "application/json"}, body});
-  const j = await r.json(); if (!r.ok) { showError(j.error); return; }
+  const j = await r.json(); if (!r.ok) { showError(j.error); return false; }
   showError(""); data.state = "applying"; updateApply(); $("progress").classList.remove("hidden"); poll();
-};
+  if (!wait) return true;
+  for (;;) {   // used by "apply, then leave": wait until the files are written
+    await new Promise(res => setTimeout(res, 600));
+    const s = await (await fetch("/api/job?id=" + job)).json();
+    if (s.state === "done") return true;
+    if (s.state === "error") { showError(s.error || "writing failed"); return false; }
+  }
+}
+$("apply").onclick = () => doApply(false);
+LeaveGuard.init({isDirty: () => !!(data && data.state === "ready" && S.base && sig() !== S.base), apply: () => doApply(true)});
 
 /* ---- audio preview ---- */
 const A = $("audio"); let cur = null, visible = [], dragging = false;

@@ -103,12 +103,16 @@
   .hint { color:var(--muted); font-size:13px; } .pill { font-size:12px; padding:1px 7px; border-radius:99px; background:var(--okbg); color:var(--ok); }
   .pill.un { background:var(--graybg); color:var(--gray); } input.to { width:100%; min-width:200px; }
   .gctl { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  .grp { border:1px solid var(--line); border-radius:10px; padding:8px 12px; margin:8px 0; }
+  .grp .v { display:grid; grid-template-columns:22px minmax(120px,1fr) 90px 250px; gap:8px; align-items:center; padding:2px 0; }
+  .grp .v .c { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; } .grp .v.ok b { color:var(--ok); }
+  .grp .v .virt { color:var(--muted); font-size:12px; font-weight:normal; } tr.gstart td { border-top:2px solid var(--line); }
   .ex td { font-size:13px; } .old { color:var(--muted); text-decoration:line-through; }
 </style>
 </head>
 <body>
 <main>
-  <nav style="display:flex;gap:6px;margin-bottom:18px"><a href="/" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Import</a><a href="/bpm" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">BPM &amp; Fixes</a><a href="/genres" style="padding:7px 14px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none">Genres</a><a href="/setup" style="margin-left:auto;padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Setup</a></nav>
+  <nav style="display:flex;gap:6px;margin-bottom:18px"><a href="/" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Import</a><a href="/bpm" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">BPM &amp; Genres</a><a href="/genres" style="padding:7px 14px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none">Genres</a><a href="/setup" style="margin-left:auto;padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Setup</a></nav>
   <h1>Genre cleanup</h1>
   <p class="sub">Reads the comma-separated Genre field of your Music (iTunes) library, lists every single genre with its track count, and lets you rename, merge or remove them. Nothing is read until you press the button, and nothing is written until you apply.</p>
 
@@ -118,15 +122,21 @@
   </div>
 
   <div class="card hidden" id="work">
+    <details open id="mergeBox"><summary><b>Merge spelling variants</b> <span class="hint" id="mergeSum"></span></summary>
+      <p class="hint">Each box holds different spellings of the same genre. Choose the <b>correct</b> one (left, round button) and tick the spellings that should be changed to it. Nothing happens until you press “Write to Music”.</p>
+      <div class="gctl" style="margin:0 0 6px"><button id="tickAll">Tick all suggested merges</button><button id="untickAll">Untick all</button></div>
+      <div id="groups"></div>
+    </details>
+  </div>
+  <div class="card hidden" id="work2">
     <div class="gctl" style="margin:0 0 10px">
       <input type="search" id="q" placeholder="Filter genres">
       <select id="sort" style="min-width:0"><option value="count">Most used first</option><option value="az">A – Z</option><option value="rare">Least used first</option></select>
-      <label><input type="checkbox" id="onlySug"> only genres with a suggestion</label>
-      <button id="takeSug">Fill in all suggestions</button><button id="clearAll">Clear all changes</button>
+      <label><input type="checkbox" id="onlySug"> only genres with a suggestion (grouped)</label>
+      <button id="clearAll">Clear all changes</button>
     </div>
-    <p class="hint">Type a new name in “Change to” to rename or merge (type an existing genre to merge into it; use “A, B” to split into two). Tick “Remove” to drop a genre from every track. Suggestions merge spelling variants (Hip-Hop / Hip Hop) and fix capitalisation. Hover a genre to see example tracks.</p>
-    <table><thead><tr><th>Genre</th><th style="text-align:right">Tracks</th><th></th><th>Change to</th><th>Remove</th></tr></thead><tbody id="rows"></tbody></table>
-    <datalist id="gl"></datalist>
+    <p class="hint">Type a new name in “Change to” (after two letters your library's genres are suggested) to rename or merge; use “A, B” to split into two. Tick “Remove” to drop a genre from every track. Hover a genre to see example tracks.</p>
+    <table><thead><tr><th>Genre</th><th style="text-align:right">Tracks</th><th>Spellings in your library</th><th>Change to</th><th>Remove</th></tr></thead><tbody id="rows"></tbody></table>
     <div class="gctl">
       <button id="preview">Preview changes</button>
       <button class="primary" id="apply" disabled>Write to Music…</button>
@@ -136,57 +146,107 @@
     <div id="pv" class="hidden"><table class="ex"><tbody id="pvRows"></tbody></table></div>
   </div>
 </main>
+<script src="/leaveguard.js"></script>
+<script src="/genrebox.js"></script>
 <script>
 const $ = id => document.getElementById(id), H = {"X-DJ-Tools": "1"};
-let genres = [], edits = {};  // edits[name] = {to: string, del: bool}
+let genres = [], groups = [], edits = {}, G = {}, applied = false;   // edits[name] = {to, del, byGroup}; G[key] = {best, checked:Set}
 const el = (t, a = {}, ...kids) => { const e = document.createElement(t); for (const k in a) k === "class" ? e.className = a[k] : e.setAttribute(k, a[k]); kids.forEach(x => e.append(x)); return e; };
 const err = m => $("err").textContent = m || "";
-async function api(path, opt) { const r = await fetch(path, opt); const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }
-
+const tracks = n => `${n} track${n === 1 ? "" : "s"}`;
+async function api(path, opt) {
+  let r; try { r = await fetch(path, opt); } catch (e) { throw new Error("Lost the connection to DJ Tag Tools (is it still running in Terminal?)."); }
+  const j = await r.json().catch(() => ({error: "unexpected answer from the tool"})); if (!r.ok) throw new Error(j.error); return j;
+}
+const names = () => genres.map(g => ({name: g.name, count: g.count}));
 $("scan").onclick = async () => {
   err(""); $("scan").disabled = true; $("scanNote").textContent = "Reading Music…";
   try {
-    const j = await api("/api/genretool/scan"); genres = j.genres; edits = {};
-    for (const g of genres) edits[g.name] = {to: "", del: false};
+    const j = await api("/api/genretool/scan"); genres = j.genres; groups = j.groups; edits = {}; G = {}; applied = false; GenreBox.reset();
+    for (const g of genres) edits[g.name] = {to: "", del: false, byGroup: false};
+    for (const gr of groups) G[gr.key] = {best: gr.best, checked: new Set()};
     $("scanNote").textContent = `${j.tracks} tracks, ${genres.length} different genres, ${j.untagged} without a genre.`;
-    $("gl").replaceChildren(...genres.map(g => el("option", {value: g.name})));
-    $("work").classList.remove("hidden"); $("pv").classList.add("hidden"); render();
+    $("work").classList.remove("hidden"); $("work2").classList.remove("hidden"); $("pv").classList.add("hidden"); renderGroups(); render();
   } catch (e) { err(e.message); $("scanNote").textContent = ""; }
   $("scan").disabled = false;
 };
+
+/* ---- merge groups ---- */
+function renderGroups() {
+  const q = $("q").value.trim().toLowerCase();
+  const list = groups.filter(gr => !q || gr.variants.some(v => v.name.toLowerCase().includes(q)));
+  $("groups").replaceChildren(...list.map(gr => {
+    const st = G[gr.key], box = el("div", {class: "grp"});
+    for (const v of gr.variants) {
+      const isBest = v.name === st.best;
+      const radio = el("input", {type: "radio", name: "g" + gr.key, title: "This is the correct spelling"}); radio.checked = isBest;
+      radio.onchange = () => { st.best = v.name; st.checked.delete(v.name); syncGroups(); renderGroups(); render(); };
+      const cb = el("input", {type: "checkbox"}); cb.checked = st.checked.has(v.name); cb.disabled = !!v.virtual;
+      cb.onchange = () => { cb.checked ? st.checked.add(v.name) : st.checked.delete(v.name); syncGroups(); render(); };
+      box.append(el("div", {class: "v" + (isBest ? " ok" : "")}, radio,
+        el("b", {}, v.name, v.virtual ? el("span", {class: "virt"}, "  (proper spelling, not used yet)") : ""),
+        el("span", {class: "c"}, v.virtual ? "" : tracks(v.count)),
+        isBest || v.virtual ? el("span", {class: "hint"}, isBest ? "correct spelling" : "") : el("label", {}, cb, " change to the correct one")));
+    }
+    return box;
+  }));
+  const n = Object.values(G).reduce((a, s) => a + s.checked.size, 0);
+  $("mergeSum").textContent = `${groups.length} group${groups.length === 1 ? "" : "s"} · ${n} spelling${n === 1 ? "" : "s"} ticked`;
+}
+function syncGroups() {   // ticked spellings become “Change to” entries in the table below
+  for (const gr of groups) {
+    const st = G[gr.key];
+    for (const v of gr.variants) {
+      const e = edits[v.name]; if (!e) continue;
+      if (st.checked.has(v.name) && v.name !== st.best) { e.to = st.best; e.del = false; e.byGroup = true; }
+      else if (e.byGroup) { e.to = ""; e.byGroup = false; }
+    }
+  }
+  $("mergeSum").textContent = `${groups.length} group${groups.length === 1 ? "" : "s"} · ${Object.values(G).reduce((a, s) => a + s.checked.size, 0)} spelling(s) ticked`;
+}
+$("tickAll").onclick = () => { for (const gr of groups) { const st = G[gr.key]; st.checked = new Set(gr.variants.filter(v => !v.virtual && v.name !== st.best).map(v => v.name)); } syncGroups(); renderGroups(); render(); };
+$("untickAll").onclick = () => { for (const gr of groups) G[gr.key].checked = new Set(); syncGroups(); renderGroups(); render(); };
+
+/* ---- table ---- */
 function visible() {
-  const q = $("q").value.trim().toLowerCase(), s = $("sort").value;
-  let l = genres.filter(g => (!q || g.name.toLowerCase().includes(q)) && (!$("onlySug").checked || g.suggest));
-  l = l.slice().sort(s === "az" ? (a, b) => a.name.localeCompare(b.name) : s === "rare" ? (a, b) => a.count - b.count || a.name.localeCompare(b.name) : (a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  return l;
+  const q = $("q").value.trim().toLowerCase(), s = $("sort").value, only = $("onlySug").checked;
+  let l = genres.filter(g => (!q || g.name.toLowerCase().includes(q)) && (!only || g.group));
+  if (only) {   // keep the spellings of one genre together
+    const order = Object.fromEntries(groups.map((gr, i) => [gr.key, i]));
+    return l.slice().sort((a, b) => order[a.group] - order[b.group] || b.count - a.count);
+  }
+  return l.slice().sort(s === "az" ? (a, b) => a.name.localeCompare(b.name) : s === "rare" ? (a, b) => a.count - b.count || a.name.localeCompare(b.name) : (a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 function render() {
+  const only = $("onlySug").checked; let prev = null;
   $("rows").replaceChildren(...visible().map(g => {
-    const e = edits[g.name], inp = el("input", {type: "text", class: "to", list: "gl", placeholder: g.suggest ? "suggested: " + g.suggest : "keep"});
-    inp.value = e.to; inp.oninput = () => { e.to = inp.value; mark(); };
+    const e = edits[g.name], inp = el("input", {type: "text", class: "to", placeholder: g.suggest ? "suggested: " + g.suggest : "keep"});
+    inp.value = e.to; inp.oninput = () => { e.to = inp.value; e.byGroup = false; mark(); };
+    GenreBox.attach(inp, {names});
     const del = el("input", {type: "checkbox"}); del.checked = e.del; del.onchange = () => { e.del = del.checked; mark(); };
-    const tr = el("tr", {title: g.samples.join("\n")},
+    const spell = [];
+    if (g.suggest) spell.push(el("span", {class: "hint"}, `suggested: ${g.suggest} (${tracks(g.suggest_count)})`));
+    const others = g.variants.filter(v => v.name !== g.suggest);
+    if (others.length) spell.push(el("span", {class: "hint"}, (spell.length ? " · also written: " : "also written: ") + others.map(v => `${v.name} (${v.count})`).join(", ")));
+    const tr = el("tr", {title: g.samples.join("\n"), class: only && g.group !== prev ? "gstart" : ""},
       el("td", {}, g.name), el("td", {class: "n"}, String(g.count)),
-      el("td", {}, g.official === true ? el("span", {class: "pill"}, "official") : g.official === false ? el("span", {class: "pill un"}, "own tag") : "",
-        g.variants.length ? el("span", {class: "hint"}, " also written: " + g.variants.join(", ")) : ""),
+      el("td", {}, g.official === true ? el("span", {class: "pill"}, "official") : g.official === false ? el("span", {class: "pill un"}, "own tag") : "", " ", ...spell),
       el("td", {}, inp), el("td", {}, del));
-    tr._g = g.name; return tr;
+    prev = g.group; tr._g = g.name; return tr;
   }));
   mark();
 }
+function changed(g) { const e = edits[g]; return e.del || (e.to.trim() && e.to.trim() !== g); }
 function mark() {
-  let n = 0;
-  for (const tr of $("rows").children) {
-    const e = edits[tr._g], ch = e.del || (e.to.trim() && e.to.trim() !== tr._g);
-    tr.className = e.del ? "del" : ch ? "chg" : ""; 
-  }
-  for (const g in edits) { const e = edits[g]; if (e.del || (e.to.trim() && e.to.trim() !== g)) n++; }
-  $("sum").textContent = n ? `${n} genre change${n > 1 ? "s" : ""} pending` : "no changes yet"; $("apply").disabled = true;
+  for (const tr of $("rows").children) { const e = edits[tr._g]; tr.classList.toggle("del", e.del); tr.classList.toggle("chg", !e.del && !!changed(tr._g)); }
+  const n = Object.keys(edits).filter(changed).length;
+  $("sum").textContent = n ? `${n} genre change${n > 1 ? "s" : ""} pending` : "no changes yet"; $("apply").disabled = !n;
 }
 function mapping() { const m = {}; for (const g in edits) { const e = edits[g]; if (e.del) m[g] = ""; else if (e.to.trim() && e.to.trim() !== g) m[g] = e.to.trim(); } return m; }
-["q", "sort", "onlySug"].forEach(i => $(i).oninput = $(i).onchange = render);
-$("takeSug").onclick = () => { for (const g of genres) if (g.suggest && !edits[g.name].to && !edits[g.name].del) edits[g.name].to = g.suggest; render(); };
-$("clearAll").onclick = () => { for (const g in edits) edits[g] = {to: "", del: false}; $("pv").classList.add("hidden"); render(); };
+["q", "sort", "onlySug"].forEach(i => $(i).oninput = $(i).onchange = () => { if (i === "q") renderGroups(); render(); });
+$("clearAll").onclick = () => { for (const g in edits) edits[g] = {to: "", del: false, byGroup: false}; for (const gr of groups) G[gr.key].checked = new Set(); $("pv").classList.add("hidden"); renderGroups(); render(); };
+
+/* ---- preview / write / undo ---- */
 $("preview").onclick = async () => {
   err("");
   try {
@@ -194,24 +254,30 @@ $("preview").onclick = async () => {
     $("pvRows").replaceChildren(...j.examples.map(x => el("tr", {}, el("td", {}, x.artist + " - " + x.name), el("td", {class: "old"}, x.old), el("td", {}, x.new))));
     $("pv").classList.remove("hidden");
     $("sum").textContent = `${j.changed} track${j.changed === 1 ? "" : "s"} would change` + (j.examples.length < j.changed ? ` (first ${j.examples.length} shown)` : "");
-    $("apply").disabled = !j.changed; $("apply").dataset.n = j.changed;
   } catch (e) { err(e.message); }
 };
-$("apply").onclick = async () => {
-  if (!confirm(`Write new genres to ${$("apply").dataset.n} tracks in your Music library?\nThe old values are saved so "Undo last write" can restore them.`)) return;
-  err(""); $("apply").disabled = true;
+async function doApply() {
+  err("");
   try {
-    const j = await api("/api/genretool/apply", {method: "POST", headers: H, body: JSON.stringify({map: mapping()})});
+    const body = JSON.stringify({map: mapping()});
+    const p = await api("/api/genretool/preview", {method: "POST", headers: H, body});
+    if (!p.changed) { err("Nothing would change."); return false; }
+    if (!confirm(`Write new genres to ${p.changed} tracks in your Music library?\nThe old values are saved so "Undo last write" can restore them.`)) return false;
+    $("apply").disabled = true;
+    const j = await api("/api/genretool/apply", {method: "POST", headers: H, body});
+    applied = true;
     $("done").textContent = `Done: ${j.changed} tracks updated` + (j.skipped ? `, ${j.skipped} skipped (changed in Music meanwhile)` : "") + `. Backup: ${j.backup}`;
-    $("scan").click();
-  } catch (e) { err(e.message); }
-};
+    $("scan").click(); return true;
+  } catch (e) { err(e.message); mark(); return false; }
+}
+$("apply").onclick = () => doApply();
 $("undo").onclick = async () => {
   if (!confirm("Restore the genres from the last write?")) return;
   err("");
   try { const j = await api("/api/genretool/undo", {method: "POST", headers: H, body: "{}"}); $("done").textContent = `Restored ${j.restored} tracks` + (j.skipped ? `, ${j.skipped} skipped` : ""); $("scan").click(); }
   catch (e) { err(e.message); }
 };
+LeaveGuard.init({isDirty: () => !applied && Object.keys(edits).some(changed), apply: doApply});
 </script>
 </body>
 </html>
