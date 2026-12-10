@@ -105,8 +105,8 @@ def musicbrainz_year(mb, artist: str, title: str) -> tuple[Optional[int], str]:
     return min(years), "MusicBrainz"  # earliest = original release; later dates are re-releases
 
 
-def plan(entries: list[dict], bpm_rows: Optional[list], mb, progress=None) -> list[YearRow]:
-    rows, seen = [], set()
+def plan(entries: list[dict], bpm_rows: Optional[list], mb, progress=None, out: Optional[list] = None) -> list[YearRow]:
+    rows, seen = (out if out is not None else []), set()
     for i, e in enumerate(entries, 1):
         if progress:
             progress(i - 1, len(entries), f"{e.get('Artist', '')} - {e.get('Name', '')}")

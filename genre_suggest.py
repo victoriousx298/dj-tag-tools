@@ -320,8 +320,10 @@ class Row:
         return ", ".join(pretty_genre(s.genre) for s in self.chosen)
 
 
-def plan(entries: list[dict], mb: MusicBrainz, progress=None) -> list[Row]:
-    rows, seen = [], set()
+def plan(entries: list[dict], mb: MusicBrainz, progress=None, out: list | None = None) -> list[Row]:
+    """`out`: if given, every row is appended to it as soon as it exists (action "" while it is being looked up),
+    so the web interface can show the analysis live."""
+    rows, seen = (out if out is not None else []), set()
     for i, e in enumerate(entries, 1):
         if progress:
             progress(i - 1, len(entries), f"{e.get('Artist', '')} - {e.get('Name', '')}")

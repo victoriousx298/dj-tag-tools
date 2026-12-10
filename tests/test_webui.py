@@ -158,6 +158,17 @@ class WebUiTests(unittest.TestCase):
         self.assertEqual(j["deleted"], [0]); self.assertEqual(len(j["failed"]), 1)
         tr.assert_called_once(); self.assertTrue(job.rows[0]["deleted"])
 
+    def test_live_status_while_analysing(self):
+        import genre_suggest as gs
+        job = webui.Job("x", {"bpm": False, "genre": True, "year": False, "cleanup": False, "overwrite": False, "quality": False})
+        job.entries = [{"Name": f"T{i}", "Artist": "A", "Location": ""} for i in range(3)]
+        job.genre_rows = [gs.Row(1, "", None, "A", "T0"), gs.Row(2, "", None, "A", "T1")]
+        job.genre_rows[0].action = "NONE"            # finished; the second row is being looked up (action ""), the third not started
+        d = job.to_json()
+        self.assertEqual([r["wait"] for r in d["rows"]], [{}, {"genre": "working"}, {"genre": "waiting"}])
+        job.state = "ready"
+        self.assertTrue(all(r["wait"] == {} for r in job.to_json()["rows"]))
+
 
 if __name__ == "__main__":
     unittest.main()

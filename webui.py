@@ -128,21 +128,27 @@ class Job:
              "total": self.total, "error": self.error, "backup_dir": self.backup_dir,
              "want": {"bpm": self.want_bpm, "genre": self.want_genre, "year": self.want_year, "cleanup": self.want_cleanup, "quality": self.want_quality, "length": True},
              "max_genres": MAX_GENRES, "q_running": self.q_running, "q_done": self.q_done, "q_total": self.q_total}
-        if self.state in ("ready", "applying", "done"):
-            d["rows"] = self.rows_json()
+        if self.state in ("ready", "applying", "done") or (self.state == "running" and self.entries):
+            d["rows"] = self.rows_json()   # while running: the track list with a live status per analysis
         return d
 
     def rows_json(self) -> list[dict]:
         out = []
         for i, e in enumerate(self.entries):
-            b = self.bpm_rows[i] if self.bpm_rows else None
-            g = self.genre_rows[i] if self.genre_rows else None
-            y = self.year_rows[i] if self.year_rows else None
-            c = self.clean_rows[i] if self.clean_rows else None
+            b = self.bpm_rows[i] if i < len(self.bpm_rows) else None      # the lists fill up while the analysis runs
+            g = self.genre_rows[i] if i < len(self.genre_rows) else None
+            y = self.year_rows[i] if i < len(self.year_rows) else None
+            c = self.clean_rows[i] if i < len(self.clean_rows) else None
             src = b if (b and b.match == "matched") else (g or y or b)
             row = {"index": i + 1, "artist": (src.artist if src else e.get("Artist", "")),
                    "title": (src.title if src else e.get("Name", "")),
-                   "path": next((x.path for x in (b, g, y, c) if x is not None), None)}
+                   "path": next((x.path for x in (b, g, y, c) if x is not None), None) or bpm_tool.resolve_location(e.get("Location", ""))}
+            # live analysis status per kind: "waiting" (not started) or "working" (being looked up now); absent when done
+            wait = {}
+            for kind, want, obj in (("bpm", self.want_bpm, b), ("genre", self.want_genre, g), ("year", self.want_year, y), ("cleanup", self.want_cleanup, c)):
+                if want and self.state == "running" and (obj is None or (kind != "bpm" and obj.action == "")):
+                    wait[kind] = "waiting" if obj is None else "working"
+            row["wait"] = wait
             row["quality"] = self.quality.get(i + 1)
             row["ext"], row["seconds"] = media_info(row["path"])
             if b and self.want_bpm:
@@ -198,12 +204,15 @@ def run_preview(job: Job, upload: bytes | None, playlist_id: str | None,
                                          lambda wanted: bpm_tool.load_from_master_db(bpm_tool.DEFAULT_DB, wanted))
         mb = genre_tool.MusicBrainz(CACHE, contact()) if (job.want_genre or job.want_year) else None
         if job.want_genre:
-            job.genre_rows = genre_tool.plan(job.entries, mb, progress=lambda d, t, m: job.progress(d, t, f"Looking up genres: {m}"))
+            job.genre_rows = []
+            genre_tool.plan(job.entries, mb, progress=lambda d, t, m: job.progress(d, t, f"Looking up genres: {m}"), out=job.genre_rows)
         if job.want_year:
-            job.year_rows = year_tool.plan(job.entries, job.bpm_rows or None, mb,
-                                           progress=lambda d, t, m: job.progress(d, t, f"Looking up years: {m}"))
+            job.year_rows = []
+            year_tool.plan(job.entries, job.bpm_rows or None, mb,
+                           progress=lambda d, t, m: job.progress(d, t, f"Looking up years: {m}"), out=job.year_rows)
         if job.want_cleanup:
-            job.clean_rows = cleanup_tool.plan(job.entries, progress=lambda d, t, m: job.progress(d, t, f"Checking tags: {m}"))
+            job.clean_rows = []
+            cleanup_tool.plan(job.entries, progress=lambda d, t, m: job.progress(d, t, f"Checking tags: {m}"), out=job.clean_rows)
         job.progress(n, n, "Preview ready")
         job.state = "ready"
         if job.want_quality:

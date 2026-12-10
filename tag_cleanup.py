@@ -109,8 +109,8 @@ def write_fields(path: Path, values: dict[str, str]) -> None:
     tags.save(str(path), v2_version=version)
 
 
-def plan(entries: list[dict], progress=None) -> list[CleanRow]:
-    rows, seen = [], set()
+def plan(entries: list[dict], progress=None, out: list | None = None) -> list[CleanRow]:
+    rows, seen = (out if out is not None else []), set()
     for i, e in enumerate(entries, 1):
         if progress:
             progress(i - 1, len(entries), f"{e.get('Artist', '')} - {e.get('Name', '')}")
