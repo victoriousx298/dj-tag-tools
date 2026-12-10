@@ -54,6 +54,8 @@
   .gc.custom { border-color:var(--cust); } .gc.custom.on { background:var(--custbg); color:var(--cust); }
   .gc:not(.on) { opacity:.6; } .gc.locked { cursor:default; }
   .gc.on::before { content:"✓ "; }
+  .chip .gx { margin-left:5px; font-weight:bold; opacity:.6; cursor:pointer; } .chip .gx:hover { opacity:1; }
+  .chip.g { display:inline-flex; align-items:center; } .chip .pn { overflow:hidden; text-overflow:ellipsis; }
   .gc .gx { margin-left:6px; padding:0 3px; border-radius:4px; font-weight:bold; opacity:.7; } .gc .gx:hover { opacity:1; background:rgba(128,128,128,.3); }
   .gc.dragging { opacity:.35; } .gc.dropt { box-shadow:-3px 0 0 var(--accent); }
   .addg { width:130px; padding:3px 8px; font-size:13px; }
@@ -188,7 +190,6 @@
       <p class="legend" id="legend"></p>
       <div class="tools">
         <input type="search" id="search" placeholder="Filter by artist, title or genre">
-        <label><input type="checkbox" id="onlyChanges"> Only tracks with something to do</label>
         <label id="hideDoneL" class="hidden" title="Hide tracks that have a rating of at least 1 star, a BPM, at least 1 genre and at least 1 playlist"><input type="checkbox" id="hideDone"> Hide complete tracks</label>
         <button id="csv">Download CSV</button>
         <span class="muted" id="qNote"></span>
@@ -369,13 +370,10 @@ function render() {
     ...(W.genre ? ["Genre cards: ", el("span", {class: "gc locked"}, "your current tag (click to remove)"), " ", el("span", {class: "gc high on"}, "high confidence (pre-selected)"), " ",
       el("span", {class: "gc medium"}, "medium (click to add)"), " ", el("span", {class: "gc custom on"}, "your own"), " ", el("span", {class: "gc wsong"}, "Wikipedia: this song"), " ", el("span", {class: "gc wart"}, "Wikipedia: the artist (lower confidence)"), ` Click any card to select or deselect it, up to ${data.max_genres} per track.`] : []));
 
-  const needle = $("search").value.trim().toLowerCase(), only = $("onlyChanges").checked, body = $("rows"); body.replaceChildren();
+  const needle = $("search").value.trim().toLowerCase(), body = $("rows"); body.replaceChildren();
   visible = [];
   for (const r of rows) {
-    const todo = (r.bpm && (r.bpm.action === "UPDATE" || r.bpm.result)) || (r.year && (r.year.action === "WRITE" || r.year.result)) ||
-                 (r.genre && ((r.genre.editable && !r.genre.existing) || r.genre.result)) || (r.cleanup && (r.cleanup.changes.length));
-    if (only && !todo) continue;
-    if (W.rating && $("hideDone").checked && isComplete(r)) continue;
+    if (W.rating && doneSnap && doneSnap.has(r.index)) continue;
     const gtext = r.genre ? [...r.genre.high, ...r.genre.medium].map(g => g.genre).join(" ") : "";
     if (needle && ![r.artist, r.title, gtext].join(" ").toLowerCase().includes(needle)) continue;
     const play = r.path ? el("button", {class: "play", title: "Preview this track"}, "▶") : null;
@@ -498,7 +496,11 @@ function plCell(td, r) {
   if (r.inPl) {
     const isNew = p => r.newPl && r.newPl.has(p.id);   // added in this session
     const mine = r.inPl.map(id => treeById[id]).filter(p => p && p.add).sort((a, b) => isNew(b) - isNew(a) || a.name.localeCompare(b.name));
-    for (const p of mine.slice(0, 4)) chips.append(el("span", {class: "chip g" + (isNew(p) ? " new" : ""), title: plPath(p).join(" / ") + (isNew(p) ? " (just added)" : "")}, p.name));
+    for (const p of mine.slice(0, 4)) {
+      const x = el("span", {class: "gx", title: "remove this track from the playlist"}, "×");
+      x.onclick = e => { e.stopPropagation(); removeFrom(r, p, td); };
+      chips.append(el("span", {class: "chip g" + (isNew(p) ? " new" : ""), title: plPath(p).join(" / ") + (isNew(p) ? " (just added)" : "")}, el("span", {class: "pn"}, p.name), x));
+    }
     if (mine.length > 4) chips.append(el("span", {class: "chip g more", title: mine.slice(4).map(p => plPath(p).join(" / ")).join("\n")}, "+" + (mine.length - 4)));
     if (!mine.length) chips.append(el("span", {class: "muted", style: "font-size:12px"}, "not in a club playlist"));
   } else chips.append(el("span", {class: "muted", style: "font-size:12px"}, tree ? "…" : ""));
@@ -513,6 +515,16 @@ function plCell(td, r) {
   }
   td.replaceChildren(chips, ...(ghosts.children.length ? [ghosts] : []), btn);
 }
+async function removeFrom(r, p, td) {
+  if (!confirm(`Remove “${r.title}” from the playlist “${p.name}”?\nThe track stays in your library and in your other playlists.`)) return;
+  try {
+    const x = await fetch("/api/music/removefromplaylist", {method: "POST", headers: {...H, "Content-Type": "application/json"}, body: JSON.stringify({track: r.pid, playlist: p.id})});
+    const j = await x.json(); if (!x.ok) throw new Error(j.error);
+    r.inPl = (r.inPl || []).filter(id => id !== p.id); if (r.newPl) r.newPl.delete(p.id);
+    plCell(td, r); flash(`${r.title}: removed from “${p.name}”`);
+    return true;
+  } catch (e) { showError(`Could not remove from “${p.name}”: ${e.message}`); return false; }
+}
 /* membership for the visible rows is read in the background, two at a time, once the tree is known */
 let memQ = [], memBusy = 0;
 function queueMembership(tds) {
@@ -521,7 +533,7 @@ function queueMembership(tds) {
 function pumpMembership() {
   while (memBusy < 2 && memQ.length) {
     const [td, r] = memQ.shift(); if (r.inPl) continue; memBusy++;
-    treeFor(r).then(ids => { r.inPl = ids; if (td.isConnected) plCell(td, r); loadSuggestions(data.rows); }).catch(() => { r.inPl = []; }).finally(() => { memBusy--; pumpMembership(); if (!memQ.length && !memBusy && $("hideDone").checked && data) render(); });
+    treeFor(r).then(ids => { r.inPl = ids; if (td.isConnected) plCell(td, r); loadSuggestions(data.rows); }).catch(() => { r.inPl = []; }).finally(() => { memBusy--; pumpMembership(); if (!memQ.length && !memBusy && $("hideDone").checked && data) { snapDone(); render(); } });
   }
 }
 /* add one track to one playlist (used by the picker and by the suggestion chips) */
@@ -539,6 +551,9 @@ async function addTo(r, p, td) {
 const genreOf = r => S.cards[r.index] ? S.cards[r.index].filter(c => c.on).map(c => c.name).join(", ") : (r.gtag || "");
 const hasPlaylist = r => (r.inPl || []).some(id => treeById[id] && treeById[id].add);
 const bpmExists = r => parseFloat(r.bpm && r.bpm.existing) > 0 || r.btag > 0 || (r.bpm && S.bpm.has(r.index));
+/* tracks hidden by "Hide complete tracks": decided when the box is ticked (or the playlists finish loading), not live */
+let doneSnap = null;
+const snapDone = () => { doneSnap = $("hideDone").checked && data ? new Set(data.rows.filter(isComplete).map(r => r.index)) : null; };
 const isComplete = r => !!r.pid && r.rating >= 20 && bpmExists(r) && genreOf(r).trim() !== "" && hasPlaylist(r);
 /* suggested playlists from the genre tags: learned from your library first, playlist/folder names as fallback */
 let suggJob = null;
@@ -567,7 +582,7 @@ async function openPicker(btn, r, td) {
   closePicker();
   picker = el("div", {class: "picker"});
   const inp = el("input", {type: "search", placeholder: "Find a playlist…"}), list = el("div", {class: "plist"}), foot = el("div", {class: "pfoot"});
-  const note = el("span", {class: "muted", style: "font-size:12px"}, "Tick a playlist to add the track to it.");
+  const note = el("span", {class: "muted", style: "font-size:12px"}, "Tick a playlist to add the track, untick to remove it.");
   foot.append(note);
   picker.append(el("div", {class: "muted", style: "margin-bottom:6px"}, `Add “${r.title}” to:`), inp, list, foot);
   document.body.append(picker);
@@ -592,14 +607,20 @@ async function openPicker(btn, r, td) {
           rows.push(d); if (isOpen) walk(p.id, depth + 1);
         } else {
           const inn = have.has(p.id), wait = busy.has(p.id), fresh = inn && r.newPl && r.newPl.has(p.id);
-          const d = el("div", {class: "tr" + (inn ? " in" : "")}, el("span", {class: "cb" + (fresh ? " on" : inn ? " in" : "")}, inn ? "✓" : wait ? "…" : ""), el("span", {class: "nm"}, p.name), inn ? el("span", {class: "tag"}, fresh ? "added" : "already in") : "");
+          const d = el("div", {class: "tr" + (inn ? " in" : "")}, el("span", {class: "cb" + (fresh ? " on" : inn ? " in" : "")}, inn ? "✓" : wait ? "…" : ""), el("span", {class: "nm"}, p.name), inn ? el("span", {class: "tag"}, fresh ? "added · click to undo" : "already in · click to remove") : "");
           d.style.paddingLeft = 6 + (depth + 1) * 18 - 8 + "px"; d.title = plPath(p).join(" / ");
-          d.onclick = () => { if (!inn && !wait) addNow(p); };
+          d.onclick = () => { if (wait) return; inn ? removeNow(p) : addNow(p); };
           rows.push(d);
         }
       }
     })("", 0);
     list.replaceChildren(...(rows.length ? rows : [el("div", {class: "muted", style: "padding:6px"}, "No matching playlist.")]));
+  };
+  const removeNow = async p => {   // unticking takes it out again
+    busy.add(p.id); note.textContent = `Removing from “${p.name}”…`; draw();
+    const ok = await removeFrom(r, p, td);
+    if (ok) { have.delete(p.id); note.textContent = `Removed from “${p.name}”.`; } else note.textContent = "";
+    busy.delete(p.id); if (picker) draw();
   };
   const addNow = async p => {   // ticking is enough: the track goes into the playlist at once
     busy.add(p.id); note.textContent = `Adding to “${p.name}”…`; draw();
@@ -811,7 +832,8 @@ function updateApply() {
   $("applyText").textContent = st === "done" ? (data.backup_dir ? `Finished. Backups of every changed file are in ${data.backup_dir}` : "Finished. No backup was made.")
     : (st === "applying" || st === "running") ? (st === "running" ? "Analysing… " : "") + data.message : (nb + ny + ng + nc) ? `Will write: ${parts.join(", ")} tag change(s).${$("bk").checked ? " Each file is backed up first." : " No backup (tick “add backup” to keep copies)."}` : "Nothing selected to write.";
 }
-["search", "onlyChanges", "hideDone"].forEach(i => $(i).oninput = () => data && render());
+["search"].forEach(i => $(i).oninput = () => data && render());
+$("hideDone").oninput = () => { snapDone(); data && render(); };
 $("bk").onchange = () => data && updateApply();
 
 async function doApply(wait) {

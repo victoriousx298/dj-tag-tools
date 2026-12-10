@@ -69,6 +69,14 @@ function run(argv) {
     m.duplicate(hit[0], {to: pl[0]});
     return JSON.stringify({status: "added"});
   }
+  if (mode === "unplay") {  // argv[1] = track persistentID, argv[2] = playlist persistentID: remove from that playlist only
+    const pl = m.userPlaylists.whose({persistentID: argv[2]});
+    if (!pl.length) throw new Error("playlist not found in Music");
+    const hit = pl[0].tracks.whose({persistentID: argv[1]});
+    if (!hit.length) return JSON.stringify({status: "absent"});
+    m.delete(hit[0]);
+    return JSON.stringify({status: "removed"});
+  }
   if (mode === "genres") {  // one bulk read of every track's genre, only when asked for
     const tr = m.libraryPlaylists[0].tracks;
     const ids = tr.persistentID(), g = tr.genre(), nm = tr.name(), ar = tr.artist();
@@ -190,6 +198,11 @@ def playlist_genres(playlist_ids: list[str]) -> dict:
 def track_playlists(track_id: str) -> list[str]:
     """Persistent IDs of every playlist that already holds the track."""
     return _osa("member", track_id)["ids"]
+
+
+def remove_from_playlist(track_id: str, playlist_id: str) -> str:
+    """Take a track out of one normal playlist (never from the library). 'removed' or 'absent'."""
+    return _osa("unplay", track_id, playlist_id)["status"]
 
 
 def add_to_playlist(track_id: str, playlist_id: str) -> str:

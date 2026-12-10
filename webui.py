@@ -601,11 +601,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"suggestions": {r["pid"]: playlist_suggest.suggest(st["index"], tree, r.get("genres", "")) for r in rows}})
             except (ValueError, KeyError, TypeError):
                 return self._json(400, {"error": "bad request"})
-        if u.path in ("/api/music/rating", "/api/music/addtoplaylist"):
+        if u.path in ("/api/music/rating", "/api/music/addtoplaylist", "/api/music/removefromplaylist"):
             try:
                 d = json.loads(body or b"{}")
                 if u.path.endswith("rating"):
                     return self._json(200, {"rating": music_app.set_rating(str(d["track"]), d["stars"])})
+                if u.path.endswith("removefromplaylist"):
+                    return self._json(200, {"status": music_app.remove_from_playlist(str(d["track"]), str(d["playlist"]))})
                 return self._json(200, {"status": music_app.add_to_playlist(str(d["track"]), str(d["playlist"]))})
             except (KeyError, ValueError, TypeError) as e:
                 return self._json(400, {"error": f"bad request: {e}"})

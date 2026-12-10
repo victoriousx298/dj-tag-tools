@@ -184,6 +184,9 @@ class WebUiTests(unittest.TestCase):
             s, b = self.req("POST", "/api/music/addtoplaylist", h, json.dumps({"track": "T", "playlist": "P"}).encode())
             self.assertEqual((s, json.loads(b)["status"]), (200, "exists")); ap.assert_called_once_with("T", "P")
             self.assertEqual(self.req("POST", "/api/music/rating", h, b"{}")[0], 400)
+            with mock.patch.object(webui.music_app, "remove_from_playlist", return_value="removed") as rp:
+                s, b = self.req("POST", "/api/music/removefromplaylist", h, json.dumps({"track": "T", "playlist": "P"}).encode())
+                self.assertEqual((s, json.loads(b)["status"]), (200, "removed")); rp.assert_called_once_with("T", "P")
         self.assertEqual(self.req("POST", "/api/music/rating", None, b"{}")[0], 403)   # needs the tool header
 
     def test_music_tree_and_membership(self):
