@@ -89,6 +89,26 @@ def contact() -> str:
 _MEDIA: dict = {}
 
 
+_YTAG: dict = {}
+
+
+def year_tag(path) -> str:
+    """The year currently in the file's tag (cached; rows_json() runs on every poll). '' if none."""
+    if not path:
+        return ""
+    p = Path(path)
+    try:
+        key = (str(p), p.stat().st_mtime)
+    except OSError:
+        return ""
+    if key not in _YTAG:
+        try:
+            _YTAG[key] = year_tool.read_year(p)[0] or ""
+        except Exception:
+            _YTAG[key] = ""
+    return _YTAG[key]
+
+
 def media_info(path) -> tuple[str, float | None]:
     """(file extension, playtime in seconds or None); cached because rows_json() runs on every poll."""
     if not path:
@@ -141,7 +161,7 @@ class Job:
     def to_json(self) -> dict:
         d = {"id": self.id, "state": self.state, "message": self.message, "done": self.done,
              "total": self.total, "error": self.error, "backup_dir": self.backup_dir,
-             "want": {"bpm": self.want_bpm, "genre": self.want_genre, "year": self.want_year, "cleanup": self.want_cleanup, "quality": self.want_quality, "length": True, "rating": self.from_music, "plist": self.from_music},
+             "want": {"bpm": self.want_bpm, "genre": self.want_genre, "year": self.want_year, "cleanup": self.want_cleanup, "quality": self.want_quality, "length": True, "ytag": not self.want_year, "rating": self.from_music, "plist": self.from_music},
              "max_genres": MAX_GENRES, "q_running": self.q_running, "q_done": self.q_done, "q_total": self.q_total}
         if self.state in ("ready", "applying", "done") or (self.state == "running" and self.entries):
             d["rows"] = self.rows_json()   # while running: the track list with a live status per analysis
@@ -165,9 +185,11 @@ class Job:
                     wait[kind] = "waiting" if obj is None else "working"
             row["wait"] = wait
             if self.from_music and e.get("PersistentID"):
-                row["pid"], row["rating"], row["gtag"] = e["PersistentID"], e.get("Rating", 0), e.get("Genre", "")
+                row["pid"], row["rating"], row["gtag"], row["btag"] = e["PersistentID"], e.get("Rating", 0), e.get("Genre", ""), e.get("Bpm", 0)
             row["quality"] = self.quality.get(i + 1)
             row["ext"], row["seconds"] = media_info(row["path"])
+            if not self.want_year:   # no lookup: still show the year that is in the tag
+                row["ytag"] = year_tag(row["path"])
             if b and self.want_bpm:
                 row["bpm"] = {"match": b.match, "rb": b.bpm_text, "existing": b.existing,
                               "action": b.action, "detail": b.detail, "result": b.result}

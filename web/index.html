@@ -75,9 +75,9 @@
   .tag { font-size:11px; padding:1px 7px; border-radius:10px; background:var(--okbg); color:var(--ok); white-space:nowrap; }
   .pfoot { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
   .plcell { min-width:420px; } .plchips { display:flex; flex-wrap:wrap; gap:3px; margin-bottom:3px; }
-  .chip.g { font-size:11.5px; padding:1px 7px; border-radius:10px; background:var(--okbg); color:var(--ok); max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chip.g { font-size:11.5px; padding:1px 7px; border-radius:10px; background:var(--okbg); color:var(--ok); max-width:285px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .apply label.bk { margin-left:auto; display:flex; gap:6px; align-items:center; font-size:13px; color:var(--muted); cursor:pointer; white-space:nowrap; }
-  .chip.sug { font-size:11.5px; padding:1px 8px; border-radius:10px; border:1px dashed var(--muted); color:var(--muted); cursor:pointer; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent; }
+  .chip.sug { font-size:11.5px; padding:1px 8px; border-radius:10px; border:1px dashed var(--muted); color:var(--muted); cursor:pointer; max-width:345px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent; }
   .chip.sug:hover { color:var(--fg); border-color:var(--fg); } .chip.sug.busy { opacity:.5; pointer-events:none; }
   .chip.g.new { background:var(--keepbg); color:var(--keep); border:1px solid var(--keep); }   /* same blue as “empty tag filled” in the legend */
   .chip.g.smart { background:var(--keepbg); color:var(--muted); font-style:italic; }
@@ -186,6 +186,7 @@
       <div class="tools">
         <input type="search" id="search" placeholder="Filter by artist, title or genre">
         <label><input type="checkbox" id="onlyChanges"> Only tracks with something to do</label>
+        <label id="hideDoneL" class="hidden" title="Hide tracks that have a rating of at least 1 star, a BPM, at least 1 genre and at least 1 playlist"><input type="checkbox" id="hideDone"> Hide complete tracks</label>
         <button id="csv">Download CSV</button>
         <span class="muted" id="qNote"></span>
       </div>
@@ -351,7 +352,8 @@ const onCount = idx => (S.cards[idx] || []).filter(c => c.on).length;
 function render() {
   $("results").classList.remove("hidden");
   const rows = data.rows, W = data.want, locked = data.state !== "ready", memTds = [];
-  document.querySelectorAll("th[data-col]").forEach(th => th.classList.toggle("hidden", !W[th.dataset.col]));
+  $("hideDoneL").classList.toggle("hidden", !W.rating);
+  document.querySelectorAll("th[data-col]").forEach(th => th.classList.toggle("hidden", !(W[th.dataset.col] || (th.dataset.col === "year" && W.ytag))));
   const cnt = f => rows.filter(f).length, chips = [["Tracks", rows.length]];
   if (W.bpm) chips.push(["Matched in Rekordbox", cnt(r => r.bpm && r.bpm.match === "matched")], ["BPM to write", cnt(r => r.bpm && r.bpm.action === "UPDATE")]);
   if (W.year) chips.push(["Years to write", cnt(r => r.year && r.year.action === "WRITE")]);
@@ -370,6 +372,7 @@ function render() {
     const todo = (r.bpm && (r.bpm.action === "UPDATE" || r.bpm.result)) || (r.year && (r.year.action === "WRITE" || r.year.result)) ||
                  (r.genre && ((r.genre.editable && !r.genre.existing) || r.genre.result)) || (r.cleanup && (r.cleanup.changes.length));
     if (only && !todo) continue;
+    if (W.rating && $("hideDone").checked && isComplete(r)) continue;
     const gtext = r.genre ? [...r.genre.high, ...r.genre.medium].map(g => g.genre).join(" ") : "";
     if (needle && ![r.artist, r.title, gtext].join(" ").toLowerCase().includes(needle)) continue;
     const play = r.path ? el("button", {class: "play", title: "Preview this track"}, "▶") : null;
@@ -385,6 +388,7 @@ function render() {
     if (W.quality) { const qtd = el("td", {class: "q"}); qtd.dataset.row = r.index; tr.children[1].after(qtd); fillQuality(qtd, r); }
     const w = r.wait || {};   // live status: "waiting" / "working" while the analysis is still running
     if (W.bpm) tr.append(el("td", {class: "fit"}, r.bpm && !w.bpm ? bpmCell(r, locked) : pendCell(w.bpm)));
+    if (!W.year && W.ytag) tr.append(el("td", {class: "fit", title: "Year in the file's tag (no lookup)"}, r.ytag ? r.ytag : el("span", {class: "muted"}, "–")));
     if (W.year) tr.append(el("td", {class: "fit"}, r.year && !w.year ? yearCell(r, locked) : pendCell(w.year)));
     if (W.genre) tr.append(el("td", {}, r.genre && !w.genre ? genreCell(r, locked) : pendCell(w.genre)));
     if (W.cleanup) tr.append(el("td", {}, r.cleanup && !w.cleanup ? cleanupCell(r, locked) : pendCell(w.cleanup)));
@@ -395,6 +399,7 @@ function render() {
   updateApply();
   updateQuality();
   if (memTds.length) queueMembership(memTds);
+  if (W.rating) loadSuggestions(data.rows);
   if (data.state === "ready" && warmedJob !== job) { warmedJob = job; lastK = null; Waveform.prefetch(playList().slice(0, 5).map(n => `/api/waveform?id=${job}&row=${n}`)); }   // first 5 tracks, in the background
 }
 
@@ -513,7 +518,7 @@ function queueMembership(tds) {
 function pumpMembership() {
   while (memBusy < 2 && memQ.length) {
     const [td, r] = memQ.shift(); if (r.inPl) continue; memBusy++;
-    treeFor(r).then(ids => { r.inPl = ids; if (td.isConnected) plCell(td, r); loadSuggestions(data.rows); }).catch(() => { r.inPl = []; }).finally(() => { memBusy--; pumpMembership(); });
+    treeFor(r).then(ids => { r.inPl = ids; if (td.isConnected) plCell(td, r); loadSuggestions(data.rows); }).catch(() => { r.inPl = []; }).finally(() => { memBusy--; pumpMembership(); if (!memQ.length && !memBusy && $("hideDone").checked && data) render(); });
   }
 }
 /* add one track to one playlist (used by the picker and by the suggestion chips) */
@@ -527,10 +532,15 @@ async function addTo(r, p, td) {
     return {ok: true, status: j.status};
   } catch (e) { showError(`Could not add to “${p.name}”: ${e.message}`); return {ok: false}; }
 }
+/* the genres a track has right now: what you ticked in the Genres column, else the tag from Music */
+const genreOf = r => S.cards[r.index] ? S.cards[r.index].filter(c => c.on).map(c => c.name).join(", ") : (r.gtag || "");
+const hasPlaylist = r => (r.inPl || []).some(id => treeById[id] && treeById[id].add);
+const bpmExists = r => parseFloat(r.bpm && r.bpm.existing) > 0 || r.btag > 0 || (r.bpm && S.bpm.has(r.index));
+const isComplete = r => !!r.pid && r.rating >= 20 && bpmExists(r) && genreOf(r).trim() !== "" && hasPlaylist(r);
 /* suggested playlists from the genre tags: learned from your library first, playlist/folder names as fallback */
 let suggJob = null;
 async function loadSuggestions(rows) {
-  const todo = rows.filter(r => r.pid && r.gtag && !r.sug && r.inPl);
+  const todo = rows.filter(r => r.pid && r.inPl && r.sugFor !== genreOf(r));   // new rows, or genres changed since the last suggestion
   if (!todo.length || suggJob === "busy") return;
   suggJob = "busy"; const state = $("sugState");
   try {
@@ -540,9 +550,10 @@ async function loadSuggestions(rows) {
       if (s.state === "ready") break;
       state.textContent = " (learning your playlists…)"; await new Promise(res => setTimeout(res, 1500));
     }
-    const x = await fetch("/api/music/suggest", {method: "POST", headers: {...H, "Content-Type": "application/json"}, body: JSON.stringify({rows: todo.map(r => ({pid: r.pid, genres: r.gtag}))})});
+    const asked = todo.map(r => [r, genreOf(r)]);
+    const x = await fetch("/api/music/suggest", {method: "POST", headers: {...H, "Content-Type": "application/json"}, body: JSON.stringify({rows: asked.map(([r, g]) => ({pid: r.pid, genres: g}))})});
     const j = await x.json(); if (!x.ok) throw new Error(j.error);
-    for (const r of todo) r.sug = j.suggestions[r.pid] || [];
+    for (const [r, g] of asked) { r.sug = j.suggestions[r.pid] || []; r.sugFor = g; }
     state.textContent = "";
     document.querySelectorAll("#rows td.plcell").forEach(td => { const r = td._row; if (r) plCell(td, r); });
   } catch (e) { state.textContent = " (no suggestions: " + e.message + ")"; suggJob = null; return; }
@@ -775,7 +786,7 @@ function updateApply() {
   $("applyText").textContent = st === "done" ? (data.backup_dir ? `Finished. Backups of every changed file are in ${data.backup_dir}` : "Finished. No backup was made.")
     : (st === "applying" || st === "running") ? (st === "running" ? "Analysing… " : "") + data.message : (nb + ny + ng + nc) ? `Will write: ${parts.join(", ")} tag change(s).${$("bk").checked ? " Each file is backed up first." : " No backup (tick “add backup” to keep copies)."}` : "Nothing selected to write.";
 }
-["search", "onlyChanges"].forEach(i => $(i).oninput = () => data && render());
+["search", "onlyChanges", "hideDone"].forEach(i => $(i).oninput = () => data && render());
 $("bk").onchange = () => data && updateApply();
 
 async function doApply(wait) {

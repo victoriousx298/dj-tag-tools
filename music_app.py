@@ -100,11 +100,11 @@ function run(argv) {
   }
   const hours = parseFloat(argv[2] || "0");
   if (hours > 0) tr = tr.whose({dateAdded: {">": new Date(Date.now() - hours * 3600e3)}});  // filtered inside Music
-  const nm = tr.name(), ar = tr.artist(), lo = tr.location(), da = tr.dateAdded(), pid = tr.persistentID(), rt = tr.rating(), gn = tr.genre();
+  const nm = tr.name(), ar = tr.artist(), lo = tr.location(), da = tr.dateAdded(), pid = tr.persistentID(), rt = tr.rating(), gn = tr.genre(), bp = tr.bpm();
   const out = [];
   for (let i = 0; i < nm.length; i++) {
     out.push({Name: nm[i] || "", Artist: ar[i] || "", Location: lo[i] ? String(lo[i]) : "",
-              Added: da[i] ? da[i].toISOString() : "", PersistentID: pid[i], Rating: rt[i] || 0, Genre: gn[i] || ""});
+              Added: da[i] ? da[i].toISOString() : "", PersistentID: pid[i], Rating: rt[i] || 0, Genre: gn[i] || "", Bpm: bp[i] || 0});
   }
   return JSON.stringify(out);
 }
