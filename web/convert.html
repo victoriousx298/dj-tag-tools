@@ -40,13 +40,6 @@
   .b.SKIP { background:var(--warnbg); color:var(--warn); } .b.bad { background:var(--badbg); color:var(--bad); } .b.good { background:var(--okbg); color:var(--ok); }
   .note { font-size:12px; color:var(--muted); margin-top:3px; } .note.w { color:var(--warn); }
   tr.flag td { background:color-mix(in srgb, var(--warn) 9%, transparent); } tr.flag td:first-child { box-shadow:inset 4px 0 0 var(--warn); }
-  .player { position:sticky; top:0; z-index:5; display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:var(--card);
-            border:1px solid var(--line); border-radius:12px; padding:8px 12px; margin-bottom:12px; box-shadow:0 4px 16px rgba(0,0,0,.1); }
-  .player button { padding:5px 11px; }
-  .player .np { flex:1 1 160px; min-width:120px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
-  .player input[type=range] { flex:2 1 220px; min-width:140px; }
-  .player .time { font-variant-numeric:tabular-nums; font-size:12.5px; color:var(--muted); min-width:84px; text-align:right; }
-  .player .keys { flex-basis:100%; font-size:11.5px; color:var(--muted); }
   button.play { padding:0 7px; font-size:12px; line-height:22px; margin-right:6px; border-radius:50%; }
   button.play.on { background:var(--accent); color:#fff; border-color:var(--accent); }
   .fnrow { display:flex; gap:6px; align-items:center; } .fnrow input { flex:1; min-width:0; } .oldname { margin-top:4px; color:var(--muted); font-size:12.5px; word-break:break-all; }
@@ -58,10 +51,11 @@
   .modal .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; width:min(720px,92vw); max-height:80vh; overflow:auto; } .modal li { margin:6px 0; word-break:break-all; } .modal .why { color:var(--bad); font-size:13px; }
   tr.playing td { background:var(--keepbg); } td.len { font-variant-numeric:tabular-nums; white-space:nowrap; }
   tr.flag.sel td { background:var(--keepbg); }
+  .splen { font-size:12px; margin-top:3px; white-space:nowrap; }
   .flagb { display:inline-block; margin:3px 0 0 0; padding:0 7px; border-radius:6px; background:var(--warnbg); color:var(--warn); border:1px solid var(--warn); font-size:12px; font-weight:600; }
   .path { font-size:12px; color:var(--muted); word-break:break-all; }
-  .applybar { position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:12px 20px; display:flex; gap:14px; align-items:center; justify-content:center; z-index:5; }
-  body.side .applybar { right:380px; }
+  .apply { display:flex; gap:14px; }
+  body.side .apply.dark { right:380px !important; }
   #side { position:fixed; top:0; right:0; bottom:0; width:380px; background:var(--card); border-left:1px solid var(--line); overflow:auto; padding:18px; z-index:6; }
   #side img { width:100%; border-radius:8px; margin-bottom:12px; display:block; }
   #side h3 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:18px 0 6px; }
@@ -104,25 +98,13 @@
   <div class="card hidden" id="next">
     <b>Next steps</b>
     <div class="steps" style="margin-top:8px">
-      <button id="nSpotify" class="primary">Update Spotify playlists…</button>
+      <button id="nSpotify" class="primary" title="Moves the tracks on Spotify, then adds the imported files to Music">Update Spotify playlists…</button>
       <button id="nMusic">Add to Music</button>
       <span class="muted" id="nNote" style="font-size:13px"></span>
     </div>
   </div>
 
   <div id="results" class="hidden">
-    <div class="player" id="player">
-      <button id="pPrev" title="Previous track (P)">⏮</button>
-      <button id="pBack" title="Back 30 s (←), 5 s with Shift">−30s</button>
-      <button id="pPlay" class="primary" title="Play / pause (Space)">▶</button>
-      <button id="pFwd" title="Forward 30 s (→), 5 s with Shift">+30s</button>
-      <button id="pNext" title="Next track (N)">⏭</button>
-      <span class="np" id="npTitle">Press ▶ on a track to preview it</span>
-      <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Seek">
-      <span class="time" id="npTime">0:00 / 0:00</span>
-      <span class="keys">Keys: Space play/pause · ←/→ ±30 s (Shift ±5 s) · N next · P previous · 0–9 jump to 0–90 %</span>
-      <audio id="audio" preload="metadata"></audio>
-    </div>
     <div class="chips" id="chips"></div>
     <div class="card" style="padding:10px 14px;font-size:13px"><b>Legend</b> &nbsp;
       <span class="b CONVERT">WAV file / will be converted (WAV goes to Trash)</span>
@@ -132,8 +114,8 @@
       <span class="b SKIP">skipped (reason shown) or MP3 below 320 kbps</span>
       <span class="b bad">failed</span>
       <input type="text" class="edited" value="edited by you" disabled style="width:110px;padding:2px 6px">
-      <span class="b SKIP">0:45</span> shorter than 1 min or longer than 10 min &nbsp;
-      <span class="flagb">⚠ length out of range or not an MP3</span>
+      <span class="b SKIP">⚠ 0:45</span> shorter than 1 min or longer than 10 min &nbsp;
+      <span class="flagb">⚠ not an MP3</span> <span class="b bad">Spotify 3:20</span> Spotify length differs by more than 10 s
       <span style="background:var(--keepbg);padding:2px 8px;border-radius:6px">open in sidebar</span></div>
     <div class="row" style="margin-bottom:12px">
       <label>Show <select id="filter" style="font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)">
@@ -147,13 +129,14 @@
   </div>
 </main>
 
-<div class="applybar hidden" id="applybar"><span id="applyText"></span><button class="primary" id="apply">Apply</button></div>
+<div class="apply dark hidden" id="applybar"><div id="player"></div><div class="savepart"><span id="applyText" class="sumtxt"></span><button class="go" id="apply">Apply</button></div></div>
 
 <button id="sideTab" class="hidden" title="Show details sidebar">‹ Details</button>
 <aside id="side"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b id="sideName" style="word-break:break-all">Details</b><button id="sideClose" title="Collapse sidebar">Collapse ›</button></div><div id="sideBody"><p class="muted">Click a track to see all its tags, cover art and audio details here.</p></div></aside>
 
 <script src="/leaveguard.js"></script>
 <script src="/waveform.js"></script>
+<script src="/player.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const H = {"X-DJ-Tools": "1", "Content-Type": "application/json"};
@@ -194,7 +177,7 @@ async function scan() {
     S.q = true; stopAudio();
     S.plan_all = null; S.rows.forEach(r => { if (ACTIONABLE.includes(S.plan[r.id].action)) S.sel.add(r.id); });
     render(); pollBackground(id);
-    lastK = null; Waveform.prefetch(playable().slice(0, 5).map(n => `/api/convert/waveform?id=${S.job}&row=${n}`));   // first 5 tracks, in the background
+    spotifyLengths(); Waveform.prefetch(playable().slice(0, 5).map(n => `/api/convert/waveform?id=${S.job}&row=${n}`));   // first 5 tracks, in the background
   } catch (e) { showError(e.message); } finally { $("scan").disabled = false; $("progress").classList.add("hidden"); }
 }
 
@@ -220,9 +203,8 @@ async function pollBackground(id) {
 const TRASH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';
 const mmss = s => isFinite(s) && s >= 0 ? `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}` : "0:00";
 const lenOut = r => r.seconds > 0 && (r.seconds < 60 || r.seconds > 600);   // shorter than 1 min or longer than 10 min
-function flagReasons(r) {   // length out of range or not an mp3
+function flagReasons(r) {   // not an mp3 (a length out of range shows in the Length column)
   const out = [];
-  if (lenOut(r)) out.push(`${mmss(r.seconds)} ${r.seconds < 60 ? "short" : "long"}`);
   if (r.kind !== "mp3") out.push(r.kind.toUpperCase() + " not mp3");
   return out;
 }
@@ -245,7 +227,7 @@ function render() {
         <div class="oldname" title="Current file name"><b>${esc(r.name)}</b></div>${rel ? `<div class="path">${esc(rel)}</div>` : ""}${flagReasons(r).length ? `<span class="flagb" title="Check this track: ${esc(flagReasons(r).join(", "))}">⚠ ${esc(flagReasons(r).join(" · "))}</span>` : ""}</td>
       <td><input type="text" data-f="title" value="${esc(r.title)}"></td>
       <td><input type="text" data-f="artist" value="${esc(r.artist)}"></td>
-      <td class="len">${r.seconds > 0 ? `<span class="${lenOut(r) ? "b SKIP" : ""}" title="${lenOut(r) ? "Shorter than 1 minute or longer than 10 minutes: check this track" : ""}">${mmss(r.seconds)}</span>` : '<span class="muted">–</span>'}</td>
+      <td class="len">${r.seconds > 0 ? `<span class="${lenOut(r) ? "b SKIP" : ""}" title="${lenOut(r) ? `⚠ ${r.seconds < 60 ? "Shorter than 1 minute" : "Longer than 10 minutes"}: check this track` : ""}">${lenOut(r) ? "⚠ " : ""}${mmss(r.seconds)}</span>` : '<span class="muted">–</span>'}<div class="splen" id="sl${r.id}"></div></td>
       <td class="small"><span class="b ${r.kind === "wav" ? "CONVERT" : low ? "SKIP" : "OK"}">${esc(r.bitrate_text || "?")}</span>${S.q ? `<div id="q${r.id}" style="margin-top:4px"><span class="muted">quality…</span></div>` : ""}</td>
       <td id="act${r.id}"></td>${EXTRA.map(([k]) => `<td class="small">${esc(r[k])}</td>`).join("")}</tr>`;
   }).join("");
@@ -346,6 +328,25 @@ async function doApply() {
 }
 $("apply").onclick = () => doApply();
 
+// Spotify length of the matching queue track under each file's length; red when it differs by more than 10 s
+const SP_DIFF = 10;
+async function spotifyLengths() {
+  try {
+    const st = await (await fetch("/api/queue/status")).json();
+    if (!st.client_id || !st.logged_in) return;
+    const job = S.job;
+    const j = await api("/api/queue/match", {files: S.rows.map(r => ({id: r.id, artist: r.artist, title: r.title, seconds: r.seconds || 0}))});
+    if (job !== S.job) return;
+    const byUri = Object.fromEntries(j.queue.map(t => [t.uri, t]));
+    for (const [id, m] of Object.entries(j.matches)) {
+      const t = m.uri && byUri[m.uri], box = $("sl" + id), r = S.rows[+id];
+      if (!t || !box) continue;
+      const diff = r.seconds ? Math.round(r.seconds - t.seconds) : 0, bad = Math.abs(diff) > SP_DIFF;
+      box.innerHTML = `<span class="${bad ? "b bad" : "muted"}" title="${esc((m.sure ? "" : "Probably: ") + t.artists.join(", ") + " – " + t.name + (bad ? ` · ${diff > 0 ? "+" : ""}${diff} s compared with Spotify: wrong version or cut?` : ""))}">${m.sure ? "" : "? "}Spotify ${mmss(t.seconds)}</span>`;
+    }
+  } catch (e) { /* no Spotify: lengths just stay empty */ }
+}
+
 // ---- after Apply: Spotify playlists + Music ------------------------------
 const NX = {spotify: null, music: false};
 function trackRows() {   // every scanned file and where it should go on Spotify
@@ -403,6 +404,7 @@ async function spotifyDialog() {
     m.querySelector("#sxGo").disabled = true;
     try {
       const r = await api("/api/queue/move", body); NX.spotify = r.moved; close();
+      if (!NX.music) addToMusic();   // then the imported files go into Music and today's Import playlist
       $("nSpotify").textContent = "Spotify playlists updated ✓";
       UI.toast(`Spotify: ${body.downloaded.length} → Downloaded, ${body.problem.length} → Problem`, {ms: 15000, undo: async () => {
         try { await api("/api/queue/undo", NX.spotify); NX.spotify = null; $("nSpotify").textContent = "Update Spotify playlists…"; UI.toast("Spotify moves undone"); }
@@ -412,7 +414,7 @@ async function spotifyDialog() {
   };
 }
 $("nSpotify").onclick = () => spotifyDialog();
-$("nMusic").onclick = async () => {
+async function addToMusic() {
   const ids = trackRows().filter(r => r.ok && !r.deleted).map(r => r.id);
   if (!ids.length) return showError("No imported MP3s to add.");
   if (NX.music && !confirm("These files were already added to Music. Add them again?")) return;
@@ -425,78 +427,58 @@ $("nMusic").onclick = async () => {
     if (bad.length) showError(`${bad.length} file(s) could not be added to Music:\n` + bad.map(x => x.path + ": " + x.error).join("\n"));
   } catch (e) { showError("Music: " + e.message); $("nMusic").textContent = "Add to Music"; }
   finally { $("nMusic").disabled = false; }
-};
+}
+$("nMusic").onclick = addToMusic;
 // unsaved = you typed into artist / title / filename and have not applied yet
 LeaveGuard.init({isDirty: () => !!(S.job && !S.done && Object.keys(S.edits).length), apply: doApply});
 
 // ---- delete (move to Trash) ---------------------------------------------
 $("rows").addEventListener("click", async e => {
   const b = e.target.closest("button.del"); if (!b || S.done) return;
-  const r = S.rows[+b.dataset.del];
-  if (!confirm(`Move this file to the Trash?\n\n${r.name}\n\nYou can restore it from the Trash in Finder.`)) return;
+  const r = S.rows[+b.dataset.del], wasSel = S.sel.has(r.id);
   showError("");
   try {
     const j = await api("/api/convert/delete?id=" + S.job, {rows: [r.id]});
     if (j.failed.length) throw new Error(j.failed[0].error);
     r.deleted = true; S.sel.delete(r.id); if (cur === r.id) stopAudio();
     $("tr" + r.id).classList.add("hidden"); replan(); summary();
+    UI.toast(`Moved to the Trash: ${r.name}`, {ms: 8000, undo: async () => {
+      try {
+        const u = await api("/api/convert/undelete?id=" + S.job, {rows: [r.id]});
+        if (u.failed.length) throw new Error(u.failed[0].error);
+        r.deleted = false; if (wasSel) S.sel.add(r.id);
+        $("tr" + r.id).classList.remove("hidden"); replan(); summary(); applyFilter();
+      } catch (err) { showError("Could not put it back: " + err.message); }
+    }});
   } catch (err) { showError("Could not move to the Trash: " + err.message); }
 });
 
-// ---- audio player ------------------------------------------------------
-const A = $("audio"); let cur = null, dragging = false, lastK = null;
+// ---- audio player (shared with the Track Editor: player.js) ----------------
+let cur = null;
 const playable = () => S.rows.filter(r => !r.error && !r.deleted && visible(r)).map(r => r.id);
-function stopAudio() { A.pause(); A.removeAttribute("src"); A.load(); cur = null; $("npTitle").textContent = "Press ▶ on a track to preview it"; $("npTime").textContent = "0:00 / 0:00"; $("scrub").value = 0; Waveform.clear(); }
-function playRow(i) {
-  if (!S.job) return;
-  if (cur === i) { A.paused ? A.play().catch(() => {}) : A.pause(); return; }
-  const r = S.rows[i]; if (!r) return;
-  cur = i; A.src = `/api/convert/audio?id=${S.job}&row=${i}`; A.play().catch(() => {});
-  Waveform.load(`/api/convert/waveform?id=${S.job}&row=${i}`);
-  { const list = playable(), k = list.indexOf(i), down = lastK !== null && k === lastK + 1; lastK = k;   // stepping down: next 3 ahead; a jump: only the next one
-    Waveform.prefetch(list.slice(k + 1, k + (down ? 4 : 2)).map(n => `/api/convert/waveform?id=${S.job}&row=${n}`)); }
-  $("npTitle").textContent = `${r.artist ? r.artist + " – " : ""}${r.title || r.name}`;
-  markPlaying();
-}
+const P = DJPlayer.create($("player"), {
+  store: "imp", list: playable,
+  src: i => `/api/convert/audio?id=${S.job}&row=${i}`, wave: i => `/api/convert/waveform?id=${S.job}&row=${i}`,
+  title: i => { const r = S.rows[i]; return `${r.artist ? r.artist + " – " : ""}${r.title || r.name}`; },
+  bpm: i => parseFloat(S.rows[i] && S.rows[i].bpm) || 0,
+  onMark: c => { cur = c; markPlaying(); },
+});
+const A = P.audio;
+function stopAudio() { P.stop(); }
+function playRow(i) { if (S.job && S.rows[i]) P.play(i); }
 function markPlaying() {
   document.querySelectorAll("#rows tr").forEach(tr => tr.classList.toggle("playing", +tr.dataset.id === cur));
   document.querySelectorAll("button.play").forEach(b => { const on = +b.dataset.play === cur; b.classList.toggle("on", on); b.textContent = on && !A.paused ? "⏸" : "▶"; });
-  $("pPlay").textContent = A.paused ? "▶" : "⏸";
 }
-function step(d) {
-  const list = playable();
-  let k = list.indexOf(cur); k = k < 0 ? (d > 0 ? 0 : list.length - 1) : k + d;
-  if (k >= 0 && k < list.length) playRow(list[k]);
-}
-function seek(dt) { if (cur !== null && isFinite(A.duration)) A.currentTime = Math.min(Math.max(A.currentTime + dt, 0), A.duration); }
-A.onplay = A.onpause = markPlaying;
-A.onended = () => step(1);
-A.onerror = () => { if (cur !== null) $("npTitle").textContent = "Cannot play this file (moved, renamed or not readable)."; };
-A.ontimeupdate = A.onloadedmetadata = () => {
-  if (!dragging && A.duration) $("scrub").value = Math.round(A.currentTime / A.duration * 1000);
-  Waveform.update();
-  $("npTime").textContent = `${mmss(A.currentTime)} / ${mmss(A.duration)}`;
-};
-$("scrub").onpointerdown = () => dragging = true;
-$("scrub").onchange = $("scrub").onpointerup = () => dragging = false;
-Waveform.init($("scrub"), A);
-$("scrub").oninput = e => { if (A.duration) A.currentTime = e.target.value / 1000 * A.duration; };
-$("pPlay").onclick = () => cur === null ? step(1) : playRow(cur);
-$("pPrev").onclick = () => step(-1); $("pNext").onclick = () => step(1);
-$("pBack").onclick = () => seek(-30); $("pFwd").onclick = () => seek(30);
+UI.shortcuts([...P.SHORTCUTS, ["?", "This list"], ["Esc", "Close a dialog"]]);
+const barRO = new ResizeObserver(() => { document.body.style.paddingBottom = ($("applybar").offsetHeight || 0) + "px"; });
+barRO.observe($("applybar"));
 $("rows").addEventListener("click", e => { const b = e.target.closest("button.play"); if (b) playRow(+b.dataset.play); });
 document.addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || !S.job || $("results").classList.contains("hidden")) return;
   const t = e.target;
   if (t.matches && t.matches("input[type=text],input[type=search],select,textarea")) return;
-  const k = e.key;
-  const acted = k === " " ? ($("pPlay").onclick(), true)
-    : k === "ArrowLeft" ? (seek(e.shiftKey ? -5 : -30), true)
-    : k === "ArrowRight" ? (seek(e.shiftKey ? 5 : 30), true)
-    : (k === "n" || k === "N") ? (step(1), true)
-    : (k === "p" || k === "P") ? (step(-1), true)
-    : /^[0-9]$/.test(k) && cur !== null && A.duration ? (A.currentTime = A.duration * (+k) / 10, true) : false;
-  if (acted) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }
+  if (P.handleKey(e)) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }
 });
 
 function showResult() {

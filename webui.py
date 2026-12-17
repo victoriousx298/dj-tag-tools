@@ -589,7 +589,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"error": str(e.code)})
             except Exception as e:
                 return self._json(500, {"error": f"{type(e).__name__}: {e}"})
-        if u.path in ("/leaveguard.js", "/genrebox.js", "/waveform.js", "/ui.js"):
+        if u.path in ("/leaveguard.js", "/genrebox.js", "/waveform.js", "/ui.js", "/player.js"):
             return self._send(200, (ROOT / "web" / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path == "/ui.css":
             return self._send(200, (ROOT / "web" / "ui.css").read_bytes(), "text/css; charset=utf-8")

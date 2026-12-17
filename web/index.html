@@ -110,22 +110,6 @@
   .tag-label { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-right:4px; }
   .mbrow { margin-top:3px; }
   td.fit, th.fit { white-space:nowrap; width:1px; }   /* shrink to the content; the leftover width goes to Track */ .dur { font-weight:400; color:var(--muted); margin-left:2px; white-space:nowrap; } .dur.tg { color:inherit; }   /* BPM and Year: just wide enough for checkbox + chips on one line */
-  /* audio player */
-  .apply.dark { flex-direction:column; align-items:stretch; gap:8px; --accent:var(--sky); --line:#3d5f86; }
-  .apply .player { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
-  .apply .player button { padding:4px 10px; font-size:13px; }
-  .apply .player button.pp { width:36px; height:36px; border-radius:50%; padding:0; background:#fff; color:var(--sea); border:0; font-size:15px; }
-  .apply .player .np { display:flex; flex-direction:column; flex:0 1 220px; min-width:110px; line-height:1.25; }
-  .apply .player .np b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
-  .apply .player .np span { font-variant-numeric:tabular-nums; font-size:12px; color:#cfe6f7; }
-  .apply .player input#scrub, .apply .player canvas.wave { flex:3 1 220px; min-width:140px; }
-  .apply .player canvas.wave { height:38px !important; }
-  .apply .player .tgl.on { background:#ffffff26; border-color:var(--sky); color:var(--sky); }
-  .apply .player .tapv { font-size:12px; color:#cfe6f7; white-space:nowrap; } .apply .player .tapv button { margin-left:4px; padding:1px 7px; font-size:12px; }
-  .apply .player #vol { width:80px; flex:none; accent-color:var(--sky); }
-  .apply .player .keys { width:28px; height:28px; padding:0 !important; border-radius:50%; font-weight:600; }
-  .apply .savepart { display:flex; gap:14px; align-items:center; flex-wrap:wrap; border-top:1px solid #23466b; padding-top:8px; }
-  .apply .savepart .sumtxt { flex:1; }
   tr.heard td.n::before { content:"•"; color:var(--accent); margin-right:3px; }
   button.play { padding:0 7px; font-size:12px; line-height:22px; margin-right:6px; border-radius:50%; }
   button.play.on { background:var(--accent); color:#fff; border-color:var(--accent); }
@@ -252,22 +236,7 @@
       <span class="muted" id="moreText" style="margin-right:12px"></span><button id="moreBtn">Load 100 more</button>
     </div>
     <div class="apply dark" id="applyBar">
-      <div class="player" id="player">
-        <button id="pPrev" title="Previous track (P)" aria-label="Previous track">⏮</button>
-        <button id="pBack" title="Back 16 beats (←), 4 beats with Shift" aria-label="Back">«</button>
-        <button id="pPlay" class="pp" title="Play / pause (Space)" aria-label="Play or pause">▶</button>
-        <button id="pFwd" title="Forward 16 beats (→), 4 beats with Shift" aria-label="Forward">»</button>
-        <button id="pNext" title="Next track (N)" aria-label="Next track">⏭</button>
-        <span class="np"><b id="npTitle">Press ▶ on a track</b><span id="npTime">0:00 / 0:00</span></span>
-        <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Seek">
-        <button id="pTap" class="tap" title="Tap tempo (T): tap along with the beat to check the BPM">Tap</button>
-        <span class="tapv" id="tapVal" aria-live="polite"></span>
-        <button id="pAuto" class="tgl on" aria-pressed="true" title="Play the next track when this one ends (A)">Auto</button>
-        <button id="pDrops" class="tgl" aria-pressed="false" title="Drop preview (D): start each track at its first drop, play 30 s, then go to the next">Drops</button>
-        <input type="range" id="vol" min="0" max="100" value="100" aria-label="Volume" title="Volume">
-        <button type="button" class="keys" id="pKeys" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
-        <audio id="audio" preload="metadata"></audio>
-      </div>
+      <div id="player"></div>
       <div class="savepart"><span id="applyText" class="sumtxt"></span><label class="bk" title="Copy every changed MP3 into the backups folder before it is written. Off by default."><input type="checkbox" id="bk"> add backup</label><button class="go" id="apply">Write changes</button></div>
     </div>
     <dialog id="review"><h2>Write these changes?</h2><p class="muted" id="reviewSum"></p><div id="reviewList"></div>
@@ -276,6 +245,7 @@
 </main>
 <script src="/leaveguard.js"></script>
 <script src="/waveform.js"></script>
+<script src="/player.js"></script>
 <script src="/genrebox.js"></script>
 
 <script>
@@ -1189,112 +1159,40 @@ async function doApply(wait) {
 $("apply").onclick = () => doApply(false);
 LeaveGuard.init({isDirty: () => !!(data && data.state === "ready" && S.base && sig() !== S.base), apply: () => doApply(true)});
 
-/* ---- audio preview ---- */
-const A = $("audio"); let cur = null, visible = [], dragging = false, lastK = null, warmedJob = null;
+/* ---- audio preview (shared player: player.js) ---- */
+let cur = null, visible = [], lastK = null, warmedJob = null;
 const playList = () => visible.length ? visible : (data ? data.rows.filter(x => x.path).map(x => x.index) : []);
-const fmt = s => isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00";
-function playRow(i) {
-  if (!data || !job) return;
-  if (cur === i) { A.paused ? A.play().catch(() => {}) : A.pause(); return; }
-  const r = data.rows.find(x => x.index === i); if (!r || !r.path) return;
-  cur = i; A.src = `/api/audio?id=${job}&row=${i}`; A.play().catch(() => {});
-  dropAt = null; dropEnd = null; taps = []; showTap();
-  Waveform.load(`/api/waveform?id=${job}&row=${i}`);
-  { const list = playList(), k = list.indexOf(i), down = lastK !== null && k === lastK + 1; lastK = k;   // stepping down: next 3 ahead; a jump: only the next one
-    Waveform.prefetch(list.slice(k + 1, k + (down ? 4 : 2)).map(n => `/api/waveform?id=${job}&row=${n}`)); }
-  $("npTitle").textContent = `${r.artist ? r.artist + " – " : ""}${r.title || "(untitled)"}`;
-  markPlaying();
-}
+const heard = new Set();
+function markHeard() { if (cur === null) return; heard.add(cur); const tr = document.querySelector(`#rows tr[data-row="${cur}"]`); if (tr) tr.classList.add("heard"); }
+const rowAt = i => data && data.rows.find(x => x.index === i);
+const P = DJPlayer.create($("player"), {
+  store: "te", list: playList,
+  src: i => `/api/audio?id=${job}&row=${i}`, wave: i => `/api/waveform?id=${job}&row=${i}`,
+  title: i => { const r = rowAt(i); return r ? `${r.artist ? r.artist + " – " : ""}${r.title || "(untitled)"}` : ""; },
+  bpm: i => { const r = rowAt(i); return r ? (parseFloat(S.bpmSet[i]) || bpmOf(r) || 0) : 0; },
+  tapExtra: (box, tapBpm, i, known) => {
+    const r = rowAt(i);
+    if (data && data.want.bpm && data.state === "ready" && r && r.bpm && Math.abs(tapBpm - known) > 0.5) {
+      const use = el("button", {type: "button", title: "Write this BPM (rounded to a whole beat if it is close)"}, "Use");
+      use.onclick = () => { const v = Math.abs(tapBpm - Math.round(tapBpm)) < 0.3 ? Math.round(tapBpm) : tapBpm; S.bpmSet[i] = String(v); render(); UI.toast(`BPM set to ${v}`); };
+      box.append(use);
+    }
+  },
+  onMark: (c, playing) => { cur = c; markPlaying(); if (playing) markHeard(); },
+  onError: m => flash(m),
+});
+const A = P.audio;
+function playRow(i) { if (data && job && rowAt(i) && rowAt(i).path) P.play(i); }
 function markPlaying() {
   document.querySelectorAll("#rows tr").forEach(tr => tr.classList.toggle("playing", +tr.dataset.row === cur));
   document.querySelectorAll("button.play").forEach(b => { const on = +b.dataset.row === cur; b.classList.toggle("on", on); b.textContent = on && !A.paused ? "⏸" : "▶"; });
-  $("pPlay").textContent = A.paused ? "▶" : "⏸";
 }
-function step(d) {
-  const list = visible.length ? visible : (data ? data.rows.filter(r => r.path).map(r => r.index) : []);
-  let k = list.indexOf(cur); k = k < 0 ? (d > 0 ? 0 : list.length - 1) : k + d;
-  if (k >= 0 && k < list.length) playRow(list[k]);
-}
-// beat jumps: 16 beats (Shift: 4) at the playing track's BPM (your tap, an edited value, the tag or Rekordbox); 30 s / 5 s when unknown
-function curBpm() {
-  if (cur === null || !data) return 0;
-  const r = data.rows.find(x => x.index === cur); if (!r) return 0;
-  return tapBpm || parseFloat(S.bpmSet[cur]) || bpmOf(r) || 0;
-}
-function beatJump(dir, fine) {
-  const b = curBpm();
-  seek(dir * (b ? (fine ? 4 : 16) * 60 / b : (fine ? 5 : 30)));
-}
-// tap tempo: tap along; a pause of 2 s starts over; 4+ taps give a BPM
-let taps = [], tapBpm = 0;
-function tap() {
-  const t = performance.now();
-  if (taps.length && t - taps[taps.length - 1] > 2000) taps = [];
-  taps.push(t); if (taps.length > 16) taps.shift();
-  tapBpm = taps.length >= 4 ? Math.round(600000 / ((taps[taps.length - 1] - taps[0]) / (taps.length - 1))) / 10 : 0;
-  showTap();
-}
-function showTap() {
-  if (!taps.length) tapBpm = 0;
-  const box = $("tapVal"); box.replaceChildren();
-  if (!taps.length) return;
-  if (!tapBpm) { box.textContent = `tap ${4 - taps.length} more…`; return; }
-  const r = data && data.rows.find(x => x.index === cur), known = r ? (parseFloat(S.bpmSet[cur]) || bpmOf(r)) : 0;
-  box.append(`${tapBpm} BPM` + (known ? ` · tag ${known}` : ""));
-  if (data && data.want.bpm && data.state === "ready" && r && r.bpm && Math.abs(tapBpm - known) > 0.5) {
-    const use = el("button", {type: "button", title: "Write this BPM (rounded to a whole beat if it is close)"}, "Use");
-    use.onclick = () => { const v = Math.abs(tapBpm - Math.round(tapBpm)) < 0.3 ? Math.round(tapBpm) : tapBpm; S.bpmSet[cur] = String(v); render(); UI.toast(`BPM set to ${v}`); };
-    box.append(use);
-  }
-}
-// drop preview: start at the first loud part after the intro, play 30 s, then go on
-let dropMode = false, dropAt = null, dropEnd = null, autoNext = true;
-function findDrop(pk, dur) {
-  const n = pk.length, w = Math.max(1, Math.round(n / 60)), sm = [];
-  for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let k = Math.max(0, i - w); k <= Math.min(n - 1, i + w); k++) { s += pk[k]; c++; } sm.push(s / c); }
-  const max = Math.max(...sm), from = Math.floor(n * 0.08);
-  for (let i = from; i < n; i++) if (sm[i] >= max * 0.85) return Math.max(0, i / n * dur - 1);
-  return dur * 0.3;
-}
-function dropTick() {
-  if (!dropMode || cur === null || !A.duration) return;
-  if (dropAt === null) { const pk = Waveform.peaks(); if (!pk) return; dropAt = findDrop(pk, A.duration); A.currentTime = dropAt; dropEnd = dropAt + 30; return; }
-  if (A.currentTime >= dropEnd) step(1);
-}
-// tracks you've listened to this session get a dot
-const heard = new Set();
-function markHeard() { if (cur === null) return; heard.add(cur); const tr = document.querySelector(`#rows tr[data-row="${cur}"]`); if (tr) tr.classList.add("heard"); }
-function seek(dt) { if (cur !== null && isFinite(A.duration)) A.currentTime = Math.min(Math.max(A.currentTime + dt, 0), A.duration); }
-A.onplay = () => { markPlaying(); markHeard(); }; A.onpause = markPlaying;
-A.onended = () => { if (autoNext || dropMode) step(1); };
-A.onerror = () => { if (cur !== null) flash("Cannot play this file (missing or not readable)."); };
-A.ontimeupdate = A.onloadedmetadata = () => {
-  if (!dragging && A.duration) $("scrub").value = Math.round(A.currentTime / A.duration * 1000);
-  Waveform.update(); dropTick();
-  $("npTime").textContent = `${fmt(A.currentTime)} / ${fmt(A.duration)}`;
-};
-$("scrub").onpointerdown = () => dragging = true;
-$("scrub").onchange = () => dragging = false;
-Waveform.init($("scrub"), A);
-$("scrub").oninput = e => { if (A.duration) A.currentTime = e.target.value / 1000 * A.duration; };
-$("scrub").onpointerup = () => dragging = false;
-$("pPlay").onclick = () => cur === null ? step(1) : playRow(cur);
-$("pPrev").onclick = () => step(-1); $("pNext").onclick = () => step(1);
-$("pBack").onclick = e => beatJump(-1, e.shiftKey); $("pFwd").onclick = e => beatJump(1, e.shiftKey);
-$("pTap").onclick = tap;
-function setAuto(on) { autoNext = on; $("pAuto").classList.toggle("on", on); $("pAuto").setAttribute("aria-pressed", on); try { localStorage.setItem("te-auto", on ? "1" : "0"); } catch (e) {} }
-function setDrops(on) { dropMode = on; dropAt = null; $("pDrops").classList.toggle("on", on); $("pDrops").setAttribute("aria-pressed", on); if (on && cur !== null) dropTick(); UI.toast(on ? "Drop preview: 30 s from each track's first drop" : "Drop preview off"); }
-$("pAuto").onclick = () => setAuto(!autoNext); $("pDrops").onclick = () => setDrops(!dropMode);
-try { setAuto(localStorage.getItem("te-auto") !== "0"); const v = localStorage.getItem("te-vol"); if (v !== null) { $("vol").value = v; A.volume = v / 100; } } catch (e) {}
-$("vol").oninput = () => { A.volume = $("vol").value / 100; try { localStorage.setItem("te-vol", $("vol").value); } catch (e) {} };
 // rate / playlist for the playing track (or the first one shown)
 function keyRow() { const i = cur !== null ? cur : visible[0]; return data && data.rows.find(x => x.index === i); }
 function keyRate(n) { const r = keyRow(); if (!r || !r.pid) return false; const sp = document.querySelector(`#rows tr[data-row="${r.index}"] .rt`); if (!sp) return false; rate(sp, r, n, "set"); return true; }
 function keyPlaylist() { const r = keyRow(); const b = r && document.querySelector(`#rows tr[data-row="${r.index}"] .padd`); if (!b) return false; b.scrollIntoView({block: "center"}); b.click(); return true; }
-UI.shortcuts([["Space", "Play / pause"], ["← →", "Back / forward 16 beats (30 s without a BPM)"], ["Shift ← →", "Back / forward 4 beats (5 s)"], ["N", "Next track"], ["P", "Previous track"],
-  ["Shift 0 … 9", "Jump to 0–90 % of the track"], ["1 … 5", "Rate the playing track (0 clears)"], ["L", "Add the playing track to playlists"], ["T", "Tap tempo"],
-  ["A", "Auto-play next track on / off"], ["D", "Drop preview on / off"], ["⌘ S", "Review and write changes"], ["?", "This list"], ["Esc", "Close a dialog or popover"]]);
-$("pKeys").onclick = () => UI.openShortcuts();
+UI.shortcuts([...P.SHORTCUTS, ["1 … 5", "Rate the playing track (0 clears)"], ["L", "Add the playing track to playlists"],
+  ["⌘ S", "Review and write changes"], ["?", "This list"], ["Esc", "Close a dialog or popover"]]);
 // the bottom bar is fixed to the window: keep the page's end above it so nothing is hidden underneath
 const barRO = new ResizeObserver(() => { document.body.style.paddingBottom = ($("applyBar").offsetHeight || 0) + "px"; });
 barRO.observe($("applyBar"));
@@ -1305,17 +1203,9 @@ document.addEventListener("keydown", e => {
   const t = e.target;
   if (t.matches && t.matches("input[type=text],input[type=search],select,textarea")) return;
   const k = e.key;
-  const acted = k === " " ? ($("pPlay").onclick(), true)
-    : k === "ArrowLeft" ? (beatJump(-1, e.shiftKey), true)
-    : k === "ArrowRight" ? (beatJump(1, e.shiftKey), true)
-    : (k === "n" || k === "N") ? (step(1), true)
-    : (k === "p" || k === "P") ? (step(-1), true)
-    : e.shiftKey && /^Digit[0-9]$/.test(e.code) && cur !== null && A.duration ? (A.currentTime = A.duration * (+e.code.slice(5)) / 10, true)
-    : !e.shiftKey && /^[0-5]$/.test(k) ? keyRate(+k)
+  const acted = !e.shiftKey && /^[0-5]$/.test(k) ? keyRate(+k)
     : (k === "l" || k === "L") ? keyPlaylist()
-    : (k === "t" || k === "T") ? (tap(), true)
-    : (k === "a" || k === "A") ? (setAuto(!autoNext), UI.toast(autoNext ? "Auto-play next track on" : "Auto-play next track off"), true)
-    : (k === "d" || k === "D") ? (setDrops(!dropMode), true) : false;
+    : P.handleKey(e);
   if (acted) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }
 });
 

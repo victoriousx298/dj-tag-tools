@@ -213,7 +213,7 @@ def handle_post(h, u, q, raw: bytes) -> bool:
                 if r.get("deleted"):
                     continue
                 if Path(r["path"]).exists():
-                    ct.trash(Path(r["path"]))
+                    r["trashed"] = ct.trash(Path(r["path"]))
                 r["deleted"] = True
                 deleted.append(r["id"])
             except (ValueError, IndexError, TypeError):
@@ -221,6 +221,25 @@ def handle_post(h, u, q, raw: bytes) -> bool:
             except Exception as e:
                 failed.append({"id": i, "error": str(e)})
         h._json(200, {"deleted": deleted, "failed": failed})
+    elif p == "/api/convert/undelete":   # put files deleted in this preview back from the Trash
+        job = JOBS.get(q.get("id", [""])[0])
+        if not job:
+            return h._json(404, {"error": "unknown job"}) or True
+        if job.state != "ready":
+            return h._json(409, {"error": f"job is {job.state}"}) or True
+        restored, failed = [], []
+        for i in body.get("rows", []):
+            try:
+                r = job.rows[int(i)]
+                if r.get("deleted"):
+                    ct.restore(r.get("trashed", ""), Path(r["path"]))
+                    r["deleted"] = False; r.pop("trashed", None)
+                restored.append(r["id"])
+            except (ValueError, IndexError, TypeError):
+                failed.append({"id": i, "error": "unknown track"})
+            except Exception as e:
+                failed.append({"id": i, "error": str(e)})
+        h._json(200, {"restored": restored, "failed": failed})
     elif p in ("/api/convert/plan", "/api/convert/apply"):
         job = JOBS.get(q.get("id", [""])[0])
         if not job:

@@ -74,7 +74,7 @@
           <button data-t="queue" class="on">Queue</button><button data-t="problem">Problem playlist</button>
         </div>
         <div class="row">
-          <button id="copyLinks" title="Spotify links of the tracks shown, one per line">Copy links</button>
+          <button id="copyLinks" title="Copies the link of the playlist shown">Copy playlist link</button>
           <button id="retryAll" class="hidden">Queue all Problem tracks again</button>
           <button id="toImport" class="primary">Open Import</button>
           <button id="refresh" title="Read the playlists again">↻</button>
@@ -162,9 +162,9 @@ $("retryAll").onclick = async () => {
   try { const j = await api("/api/queue/retry", {all: true}); UI.toast(`${j.added} Problem track${j.added === 1 ? "" : "s"} added to the queue`); await load(false); } catch (x) { err(x.message); }
 };
 $("copyLinks").onclick = async () => {
-  const links = rowsFor().map(t => t.url).filter(Boolean);
-  await navigator.clipboard.writeText(links.join("\n"));
-  UI.toast(`${links.length} link${links.length === 1 ? "" : "s"} copied`);
+  const id = S.status.playlists[S.tab === "problem" ? "problem" : "download"];
+  await navigator.clipboard.writeText("https://open.spotify.com/playlist/" + id);
+  UI.toast(`Link to the ${S.tab === "problem" ? "Problem" : "To download"} playlist copied`);
 };
 $("toImport").onclick = () => { location.href = "/"; };
 $("refresh").onclick = () => load(true);

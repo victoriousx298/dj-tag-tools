@@ -17,6 +17,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -366,11 +367,30 @@ def convert_wav(src: Path, dst: Path) -> None:
         raise OSError(f"duration mismatch ({m.info.length:.1f}s vs {want:.1f}s)")
 
 
-def trash(path: Path) -> None:
-    from send2trash import send2trash
-    send2trash(str(path))
+def trash(path: Path) -> str:
+    """Move a file to the Trash. Returns where it went ('' if unknown) so restore() can put it back."""
+    bin_ = Path.home() / ".Trash"
+    if sys.platform == "darwin" and bin_.is_dir() and os.access(bin_, os.W_OK):
+        dst = bin_ / path.name
+        n = 2
+        while dst.exists():
+            dst = bin_ / f"{path.stem} {n}{path.suffix}"; n += 1
+        shutil.move(str(path), str(dst))
+    else:
+        from send2trash import send2trash
+        send2trash(str(path)); dst = None
     if path.exists():
         raise OSError("file is still there after moving to Trash")
+    return str(dst or "")
+
+
+def restore(trashed: str, original: Path) -> None:
+    """Put a file moved to the Trash by trash() back where it was."""
+    if not trashed or not Path(trashed).exists():
+        raise OSError("not in the Trash any more")
+    if original.exists():
+        raise OSError("a file with that name is back in the folder")
+    shutil.move(trashed, str(original))
 
 
 def apply(rows: list[dict], edits: dict[int, dict], selected: set[int], backup_root: Path,
