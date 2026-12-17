@@ -98,6 +98,20 @@ function run(argv) {
     m.duplicate(hit[0], {to: pl[0]});
     return JSON.stringify({status: "added"});
   }
+  if (mode === "import") {  // argv[1] = JSON list of file paths, argv[2] = playlist name (made if missing)
+    const paths = JSON.parse(argv[1]), name = argv[2];
+    let pl = null;
+    const up = m.userPlaylists, nm = up.name(), sm = up.smart(), sk = up.specialKind();
+    for (let i = 0; i < nm.length; i++) if (nm[i] === name && !sm[i] && sk[i] === "none") { pl = up[i]; break; }
+    const made = !pl;
+    if (!pl) pl = m.make({new: "playlist", withProperties: {name: name}});
+    const out = [];
+    for (const f of paths) {   // Music copies the file into its media folder when "Copy files to Music Media folder" is on
+      try { const t = m.add(Path(f), {to: pl}); out.push({path: f, id: t ? t.persistentID() : ""}); }
+      catch (e) { out.push({path: f, error: String(e)}); }
+    }
+    return JSON.stringify({playlist_id: pl.persistentID(), made: made, results: out});
+  }
   if (mode === "unplay") {  // argv[1] = track persistentID, argv[2] = playlist persistentID: remove from that playlist only
     const pl = m.userPlaylists.whose({persistentID: argv[2]});
     if (!pl.length) throw new Error("playlist not found in Music");
@@ -249,3 +263,9 @@ def remove_from_playlist(track_id: str, playlist_id: str) -> str:
 def add_to_playlist(track_id: str, playlist_id: str) -> str:
     """Add a library track to a normal playlist. 'added' or 'exists' (already in it, nothing done)."""
     return _osa("addto", track_id, playlist_id)["status"]
+
+
+def import_files(paths: list[str], playlist_name: str) -> dict:
+    """Add files to the Music library and to the normal playlist `playlist_name` (made if missing).
+    {playlist_id, made, results: [{path, id} | {path, error}]}"""
+    return _osa("import", json.dumps(paths), playlist_name, timeout=600)

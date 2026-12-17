@@ -5,6 +5,8 @@ Keys:
   music_folder   folder the Import page opens first (new downloads / library)
   contact        optional e-mail or URL for the MusicBrainz User-Agent (MusicBrainz asks for one)
   setup_done     true once the setup page was saved
+  spotify_client_id   Client ID of your own Spotify app (Queue tab)
+  spotify_playlists   {download, problem, downloaded}: playlist IDs (defaults in spotify_client.py)
 Override the file location with the env var DJ_TOOLS_SETTINGS (used by the tests).
 """
 from __future__ import annotations

@@ -51,6 +51,9 @@
   button.play.on { background:var(--accent); color:#fff; border-color:var(--accent); }
   .fnrow { display:flex; gap:6px; align-items:center; } .fnrow input { flex:1; min-width:0; } .oldname { margin-top:4px; color:var(--muted); font-size:12.5px; word-break:break-all; }
   button.del { color:var(--bad); border-color:var(--bad); padding:3px 7px; line-height:0; border-radius:8px; } button.del:hover { background:var(--badbg); }
+  .modal .box.wide { width:min(1000px,95vw); } .modal table td, .modal table th { font-size:13px; }
+  .modal select { font:inherit; font-size:13px; padding:3px 5px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--fg); max-width:340px; }
+  #next .steps { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
   .resnote { cursor:pointer; text-decoration:underline dotted; } .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:50; display:flex; align-items:center; justify-content:center; }
   .modal .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; width:min(720px,92vw); max-height:80vh; overflow:auto; } .modal li { margin:6px 0; word-break:break-all; } .modal .why { color:var(--bad); font-size:13px; }
   tr.playing td { background:var(--keepbg); } td.len { font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -96,6 +99,15 @@
     </div>
     <div id="progress" class="hidden"><div class="bar"><div id="barFill"></div></div><span class="muted" id="progressText"></span></div>
     <div class="err hidden" id="error"></div>
+  </div>
+
+  <div class="card hidden" id="next">
+    <b>Next steps</b>
+    <div class="steps" style="margin-top:8px">
+      <button id="nSpotify" class="primary">Update Spotify playlists…</button>
+      <button id="nMusic">Add to Music</button>
+      <span class="muted" id="nNote" style="font-size:13px"></span>
+    </div>
   </div>
 
   <div id="results" class="hidden">
@@ -168,7 +180,7 @@ $("path").addEventListener("keydown", e => { if (e.key === "Enter") scan(); });
 
 async function scan() {
   showError(""); $("results").classList.add("hidden"); $("applybar").classList.add("hidden"); closeSide();
-  S.edits = {}; S.sel = new Set(); S.results = {}; S.done = false;
+  S.edits = {}; S.sel = new Set(); S.results = {}; S.done = false; $("next").classList.add("hidden"); NX.spotify = null; NX.music = false; $("nSpotify").textContent = "Update Spotify playlists…"; $("nMusic").textContent = "Add to Music";
   $("scan").disabled = true; $("progress").classList.remove("hidden");
   try {
     const {id} = await api("/api/convert/scan", {path: $("path").value, recursive: $("rec").checked, quality: true});
@@ -327,12 +339,93 @@ async function doApply() {
     }
     S.done = true;
     S.rows.forEach(r => { const x = S.results[r.id]; if (x && x.result === "ok") { $("fn" + r.id).value = x.new_name; } updateRow(r); });
-    summary(); showResult();
+    summary(); showResult(); showNext();
     return Object.values(S.results).every(x => x.result === "ok");   // problems: stay on the page so they can be read
   } catch (e) { showError(e.message); $("apply").disabled = false; return false; }
   finally { $("progress").classList.add("hidden"); }
 }
 $("apply").onclick = () => doApply();
+
+// ---- after Apply: Spotify playlists + Music ------------------------------
+const NX = {spotify: null, music: false};
+function trackRows() {   // every scanned file and where it should go on Spotify
+  return S.rows.map(r => {
+    const p = S.plan[r.id] || {}, x = S.results[r.id];
+    const ok = x ? x.result === "ok" : (!r.deleted && !ACTIONABLE.includes(p.action) && p.action === "OK");
+    const failed = x && x.result !== "ok";
+    const go = r.deleted || (!S.sel.has(r.id) && !ok) ? "problem" : ok ? "downloaded" : failed ? "" : "problem";
+    return {id: r.id, name: x && x.new_name || r.name, artist: p.artist || r.artist, title: p.title || r.title, seconds: r.seconds || 0, go, deleted: !!r.deleted, ok};
+  });
+}
+async function showNext() {
+  $("next").classList.remove("hidden");
+  const st = await (await fetch("/api/queue/status")).json().catch(() => ({}));
+  $("nSpotify").disabled = !(st.client_id && st.logged_in);
+  $("nNote").innerHTML = st.client_id && st.logged_in ? `Music playlist: <b>${esc(st.music_playlist)}</b>`
+    : `Spotify is not connected yet: <a href="/queue">connect it on the Queue tab</a>. Music playlist: <b>${esc(st.music_playlist || "")}</b>`;
+  if (st.client_id && st.logged_in && !NX.spotify) spotifyDialog();
+}
+async function spotifyDialog() {
+  const rows = trackRows();
+  let j;
+  try { j = await api("/api/queue/match", {files: rows.map(({id, artist, title, seconds}) => ({id, artist, title, seconds}))}); }
+  catch (e) { return showError("Spotify: " + e.message); }
+  const byUri = Object.fromEntries(j.queue.map(t => [t.uri, t]));
+  const label = t => `${t.artists.join(", ")} – ${t.name} (${Math.floor(t.seconds / 60)}:${String(t.seconds % 60).padStart(2, "0")})${t.from === "retry" ? " · retry" : ""}`;
+  const m = document.createElement("div"); m.className = "modal";
+  m.innerHTML = `<div class="box wide"><b>Update Spotify playlists</b><p class="muted" style="margin:4px 0 10px">Imported tracks go to <b>Downloaded</b>, deleted or unticked ones to <b>Problem</b>; both leave <b>To download</b>. Check the Spotify track for rows marked ⚠.</p>
+    <table><thead><tr><th>File</th><th>Spotify track in the queue</th><th>Move to</th></tr></thead><tbody>${rows.map(r => {
+      const mt = j.matches[r.id] || {candidates: []}, opts = mt.candidates.map(c => byUri[c.uri]).filter(Boolean);
+      const others = j.queue.filter(t => !opts.includes(t)).sort((a, b) => label(a).localeCompare(label(b)));
+      const sel = mt.sure ? mt.uri : "";
+      return `<tr data-id="${r.id}"><td>${esc(r.name)}${r.deleted ? ' <span class="b bad">deleted</span>' : ""}</td><td>${mt.sure ? "" : (mt.uri ? "⚠ " : "")}<select class="trk"><option value="">— not in the queue —</option>` +
+        opts.map(t => `<option value="${esc(t.uri)}"${t.uri === sel ? " selected" : ""}>${esc(label(t))}</option>`).join("") +
+        (others.length ? `<optgroup label="Rest of the queue">${others.map(t => `<option value="${esc(t.uri)}">${esc(label(t))}</option>`).join("")}</optgroup>` : "") +
+        `</select></td><td><select class="go"><option value="downloaded"${r.go === "downloaded" ? " selected" : ""}>Downloaded</option><option value="problem"${r.go === "problem" ? " selected" : ""}>Problem</option><option value=""${!r.go ? " selected" : ""}>leave it</option></select></td></tr>`;
+    }).join("")}</tbody></table>
+    <div class="row" style="margin-top:14px;justify-content:flex-end"><span class="muted" id="sxCount"></span><button id="sxCancel">Not now</button><button id="sxGo" class="primary">Move tracks</button></div></div>`;
+  document.body.append(m);
+  const close = () => m.remove();
+  const plan = () => {
+    const d = [], p = [], seen = new Set();
+    m.querySelectorAll("tbody tr").forEach(tr => {
+      const uri = tr.querySelector(".trk").value, go = tr.querySelector(".go").value;
+      if (!uri || !go || seen.has(uri)) return; seen.add(uri);
+      (go === "downloaded" ? d : p).push(byUri[uri]);
+    });
+    m.querySelector("#sxCount").textContent = `${d.length} → Downloaded · ${p.length} → Problem`;
+    return {downloaded: d, problem: p};
+  };
+  m.addEventListener("change", plan); plan();
+  m.querySelector("#sxCancel").onclick = close;
+  m.querySelector("#sxGo").onclick = async () => {
+    const body = plan(); if (!body.downloaded.length && !body.problem.length) return close();
+    m.querySelector("#sxGo").disabled = true;
+    try {
+      const r = await api("/api/queue/move", body); NX.spotify = r.moved; close();
+      $("nSpotify").textContent = "Spotify playlists updated ✓";
+      UI.toast(`Spotify: ${body.downloaded.length} → Downloaded, ${body.problem.length} → Problem`, {ms: 15000, undo: async () => {
+        try { await api("/api/queue/undo", NX.spotify); NX.spotify = null; $("nSpotify").textContent = "Update Spotify playlists…"; UI.toast("Spotify moves undone"); }
+        catch (e) { showError("Undo failed: " + e.message); }
+      }});
+    } catch (e) { m.querySelector("#sxGo").disabled = false; alert("Spotify: " + e.message); }
+  };
+}
+$("nSpotify").onclick = () => spotifyDialog();
+$("nMusic").onclick = async () => {
+  const ids = trackRows().filter(r => r.ok && !r.deleted).map(r => r.id);
+  if (!ids.length) return showError("No imported MP3s to add.");
+  if (NX.music && !confirm("These files were already added to Music. Add them again?")) return;
+  $("nMusic").disabled = true; $("nMusic").textContent = "Adding to Music…";
+  try {
+    const j = await api("/api/convert/music-import?id=" + S.job, {rows: ids});
+    const bad = j.results.filter(x => x.error);
+    NX.music = true; $("nMusic").textContent = `Added to Music ✓ (${j.results.length - bad.length})`;
+    UI.toast(`${j.results.length - bad.length} track${j.results.length - bad.length === 1 ? "" : "s"} added to “${j.playlist}”`);
+    if (bad.length) showError(`${bad.length} file(s) could not be added to Music:\n` + bad.map(x => x.path + ": " + x.error).join("\n"));
+  } catch (e) { showError("Music: " + e.message); $("nMusic").textContent = "Add to Music"; }
+  finally { $("nMusic").disabled = false; }
+};
 // unsaved = you typed into artist / title / filename and have not applied yet
 LeaveGuard.init({isDirty: () => !!(S.job && !S.done && Object.keys(S.edits).length), apply: doApply});
 

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DJ Tag Tools · Queue</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --fg:#1d1d1b; --muted:#6b6b66; --line:#e1e1dc; --accent:#2f5bea;
+          --ok:#1d7a46; --okbg:#e3f4ea; --warn:#8a5a00; --warnbg:#fdf0d5; --bad:#b3261e; --badbg:#fbe4e2; --keep:#1c5fa8; --keepbg:#e1eefb; --gray:#5f6672; --graybg:#eceef1; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141413; --card:#1e1e1c; --fg:#ecece8; --muted:#9a9a93; --line:#33332f; --accent:#7c9bff;
+            --ok:#6fd49b; --okbg:#173326; --warn:#f0c15c; --warnbg:#3a2e12; --bad:#ff8a80; --badbg:#3d1c1a; --keep:#7db4f0; --keepbg:#16293d; --gray:#a3a9b3; --graybg:#272a30; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:28px 20px 90px; }
+  h1 { margin:0 0 4px; } .sub { color:var(--muted); margin:0 0 20px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  input[type=text] { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); min-width:0; }
+  button { font:inherit; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); padding:8px 14px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.small { padding:3px 9px; font-size:13px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .muted { color:var(--muted); } .hidden { display:none !important; }
+  .err { background:var(--badbg); color:var(--bad); border-radius:8px; padding:10px 12px; margin:10px 0; white-space:pre-wrap; }
+  .stats { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-width:150px; }
+  .stat b { display:block; font-size:24px; line-height:1.1; } .stat span { color:var(--muted); font-size:13px; }
+  .qtabs { display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; }
+  .qtabs button.on { background:var(--fg); color:var(--bg); border-color:var(--fg); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; font-weight:600; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; border-bottom:1px solid var(--line); padding:6px 8px; }
+  td { padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  td img { width:36px; height:36px; border-radius:4px; display:block; background:var(--line); }
+  .b { display:inline-block; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .b.found { background:var(--okbg); color:var(--ok); } .b.wait { background:var(--graybg); color:var(--gray); }
+  .b.retry { background:var(--warnbg); color:var(--warn); } .b.maybe { background:var(--keepbg); color:var(--keep); }
+  a { color:var(--accent); }
+  ol.steps li { margin-bottom:6px; } code { background:var(--graybg); padding:1px 5px; border-radius:4px; font-size:13px; }
+  .pl { display:grid; grid-template-columns:130px 1fr; gap:8px; align-items:center; max-width:720px; }
+</style>
+<link rel="stylesheet" href="/ui.css">
+<script src="/ui.js"></script>
+</head>
+<body>
+<main>
+  <nav class="topnav" data-page="queue"></nav>
+  <h1>Queue</h1>
+  <p class="sub">Your Spotify download queue. Get the files yourself (the links are one click away), then open the folder on the Import tab. After <i>Apply</i> on the Import tab, imported tracks move to <b>Downloaded</b> and deleted or unticked ones to <b>Problem</b>.</p>
+  <div class="err hidden" id="error"></div>
+
+  <div class="card hidden" id="setup">
+    <h2>Connect Spotify (once)</h2>
+    <ol class="steps">
+      <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>, log in with the Spotify account that owns the three playlists (it needs Premium) and click <b>Create app</b>.</li>
+      <li>Any name and description. <b>Redirect URI</b>: <code id="redir"></code> <button class="small" id="copyRedir">Copy</button> (click <i>Add</i>). Tick <b>Web API</b>, accept the terms, <b>Save</b>.</li>
+      <li>On the app's page open <b>Settings</b>, copy the <b>Client ID</b> and paste it here. No client secret is needed.</li>
+    </ol>
+    <div class="row"><input type="text" id="cid" placeholder="Client ID" style="width:340px" spellcheck="false"><button class="primary" id="saveCid">Save and log in</button></div>
+  </div>
+
+  <div id="main" class="hidden">
+    <div class="stats">
+      <div class="stat"><b id="nQueue">–</b><span>in the queue</span></div>
+      <div class="stat"><b id="nProblem">–</b><span>on Problem</span></div>
+      <div class="stat"><b id="nRetry">–</b><span>Problem tracks queued again</span></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div class="qtabs" id="qtabs">
+          <button data-t="queue" class="on">Queue</button><button data-t="problem">Problem playlist</button>
+        </div>
+        <div class="row">
+          <button id="copyLinks" title="Spotify links of the tracks shown, one per line">Copy links</button>
+          <button id="retryAll" class="hidden">Queue all Problem tracks again</button>
+          <button id="toImport" class="primary">Open Import</button>
+          <button id="refresh" title="Read the playlists again">↻</button>
+        </div>
+      </div>
+      <table><thead><tr><th></th><th>Title</th><th>Artist</th><th>Length</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+
+    <details class="card">
+      <summary><b>Spotify settings</b> <span class="muted" id="who"></span></summary>
+      <div class="pl" style="margin-top:12px">
+        <label for="plDownload">To download</label><input type="text" id="plDownload" spellcheck="false">
+        <label for="plProblem">Problem</label><input type="text" id="plProblem" spellcheck="false">
+        <label for="plDownloaded">Downloaded</label><input type="text" id="plDownloaded" spellcheck="false">
+      </div>
+      <p class="muted" style="font-size:13px">Paste a playlist link or ID. The download folder is set on the ⚙ Setup page.</p>
+      <div class="row"><button id="savePl">Save playlists</button><button id="logout">Log out of Spotify</button><button id="changeCid">Change Client ID</button></div>
+    </details>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id), esc = UI.esc;
+const H = {"X-DJ-Tools": "1", "Content-Type": "application/json"};
+const S = {status: null, q: null, tab: "queue"};
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: H, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function err(m) { $("error").textContent = m || ""; $("error").classList.toggle("hidden", !m); }
+const dur = s => s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
+
+async function init() {
+  err("");
+  const st = S.status = await api("/api/queue/status");
+  $("redir").textContent = st.redirect_uri;
+  $("cid").value = st.client_id;
+  $("plDownload").value = st.playlists.download; $("plProblem").value = st.playlists.problem; $("plDownloaded").value = st.playlists.downloaded;
+  const ready = st.client_id && st.logged_in;
+  $("setup").classList.toggle("hidden", !!ready); $("main").classList.toggle("hidden", !ready);
+  if (ready) await load(false);
+}
+async function load(fresh) {
+  $("refresh").disabled = true;
+  try {
+    S.q = await api("/api/queue/tracks" + (fresh ? "?fresh=1" : ""));
+    render();
+  } catch (e) { err(e.message); } finally { $("refresh").disabled = false; }
+}
+function rowsFor() {
+  return S.tab === "problem" ? S.q.problem.map(t => ({...t, from: "problem"})) : S.q.queue;
+}
+function render() {
+  if (!S.q) return;
+  const retry = new Set(S.q.retry.map(t => t.uri));
+  $("nQueue").textContent = S.q.queue.length; $("nProblem").textContent = S.q.problem.length; $("nRetry").textContent = S.q.retry.length;
+  UI.badge("queue", S.q.queue.length);
+  $("retryAll").classList.toggle("hidden", S.tab !== "problem");
+  const list = rowsFor();
+  $("rows").innerHTML = list.length ? list.map(t => {
+    let st, act = "";
+    if (S.tab === "problem") {
+      st = retry.has(t.uri) ? `<span class="b retry">queued again</span>` : `<span class="b wait">on Problem</span>`;
+      act = retry.has(t.uri) ? `<button class="small" data-unretry="${esc(t.uri)}">Take out of queue</button>` : `<button class="small" data-retry="${esc(t.uri)}">Queue again</button>`;
+    } else {
+      st = `<span class="b wait">to download</span>`;
+      if (t.from === "retry") st += ` <span class="b retry" title="From the Problem playlist">retry</span>`;
+    }
+    return `<tr><td>${t.cover ? `<img src="${esc(t.cover)}" alt="" loading="lazy">` : ""}</td><td><a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.name)}</a></td>` +
+      `<td>${esc(t.artists.join(", "))}</td><td class="muted">${dur(t.seconds)}</td><td>${st}</td><td>${act}</td></tr>`;
+  }).join("") : `<tr><td colspan="6" class="muted">Nothing here.</td></tr>`;
+}
+
+$("qtabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; S.tab = b.dataset.t; [...$("qtabs").children].forEach(x => x.classList.toggle("on", x === b)); render(); };
+$("rows").onclick = async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  try {
+    if (b.dataset.retry) await api("/api/queue/retry", {uris: [b.dataset.retry]});
+    if (b.dataset.unretry) await api("/api/queue/unretry", {uris: [b.dataset.unretry]});
+    await load(false);
+  } catch (x) { err(x.message); }
+};
+$("retryAll").onclick = async () => {
+  try { const j = await api("/api/queue/retry", {all: true}); UI.toast(`${j.added} Problem track${j.added === 1 ? "" : "s"} added to the queue`); await load(false); } catch (x) { err(x.message); }
+};
+$("copyLinks").onclick = async () => {
+  const links = rowsFor().map(t => t.url).filter(Boolean);
+  await navigator.clipboard.writeText(links.join("\n"));
+  UI.toast(`${links.length} link${links.length === 1 ? "" : "s"} copied`);
+};
+$("toImport").onclick = () => { location.href = "/"; };
+$("refresh").onclick = () => load(true);
+$("copyRedir").onclick = () => navigator.clipboard.writeText($("redir").textContent).then(() => UI.toast("Copied"));
+$("saveCid").onclick = async () => {
+  if (!$("cid").value.trim()) return err("Paste the Client ID first.");
+  try { await api("/api/queue/settings", {client_id: $("cid").value}); location.href = "/spotify/login"; } catch (x) { err(x.message); }
+};
+$("savePl").onclick = async () => {
+  try { await api("/api/queue/settings", {playlists: {download: $("plDownload").value, problem: $("plProblem").value, downloaded: $("plDownloaded").value}}); UI.toast("Playlists saved"); await init(); } catch (x) { err(x.message); }
+};
+$("logout").onclick = async () => { await api("/api/queue/logout", {}); init(); };
+$("changeCid").onclick = () => { $("setup").classList.remove("hidden"); $("setup").scrollIntoView(); };
+if (new URLSearchParams(location.search).get("login") === "ok") { UI.toast("Logged in to Spotify"); history.replaceState(null, "", "/queue"); }
+init().catch(e => err(e.message));
+</script>
+</body>
+</html>

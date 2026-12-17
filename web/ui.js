@@ -1,6 +1,6 @@
 // Shared page helpers: top navigation, (i) help popovers, toasts, keyboard sheet.
 (function () {
-  const PAGES = [["/", "Import", "import"], ["/bpm", "Track Editor", "bpm"], ["/genres", "Genres Cleanup", "genres"]];
+  const PAGES = [["/queue", "Queue", "queue"], ["/", "Import", "import"], ["/bpm", "Track Editor", "bpm"], ["/genres", "Genres Cleanup", "genres"]];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   function nav() {
