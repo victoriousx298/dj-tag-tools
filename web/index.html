@@ -45,8 +45,6 @@
   .cards { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .gc { border:1.5px solid var(--line); border-radius:8px; padding:3px 9px; font-size:13px; cursor:pointer; user-select:none; background:var(--card); color:var(--fg); }
   .gc small { opacity:.7; margin-left:4px; }
-  /* three meanings: ↓ green = will be written · ? amber dashed = suggestion · ● blue = already in your tag. Change --wi to swap the write icon. */
-  :root { --wi:"↓ "; }
   .gc.high { border-color:var(--ok); } .gc.high.on { background:var(--okbg); color:var(--ok); }
   .gc.medium { border-color:var(--warn); border-style:dashed; } .gc.medium.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }
   .gc.wsong { border-color:var(--warn); border-style:dashed; } .gc.wsong.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }   /* legend: “confirmed” green, dashed */
@@ -87,6 +85,7 @@
   .plcell { min-width:420px; } .plchips { display:flex; flex-wrap:wrap; gap:3px; margin-bottom:3px; }
   .chip.g { font-size:11.5px; padding:1px 7px; border-radius:10px; background:var(--okbg); color:var(--ok); max-width:285px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .apply label.bk { margin-left:auto; display:flex; gap:6px; align-items:center; font-size:13px; color:var(--muted); cursor:pointer; white-space:nowrap; }
+  .chip.sug::before { content:"? "; }
   .chip.sug { font-size:11.5px; padding:1px 8px; border-radius:10px; border:1px dashed var(--muted); color:var(--muted); cursor:pointer; max-width:345px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent; }
   .chip.sug:hover { color:var(--fg); border-color:var(--fg); } .chip.sug.busy { opacity:.5; pointer-events:none; }
   .chip.g.new { background:var(--keepbg); color:var(--keep); border:1px solid var(--keep); }   /* same blue as “empty tag filled” in the legend */
@@ -103,8 +102,6 @@
   .tg.old.cleared { color:var(--warn); border:1.5px dashed var(--warn); background:transparent; }
   .tg.click { cursor:pointer; } .tg.click:hover { filter:brightness(.92); }
   .tg.picked { background:var(--warnbg); border-style:solid; }
-  .pen { border:0; background:transparent; cursor:pointer; color:var(--muted); font-size:13px; padding:0 3px; }
-  .pen:hover { color:var(--fg); }
   .editin { width:70px; padding:1px 6px; font-size:13px; }
   .gc.kept { border-color:var(--keep); } .gc.kept.on { background:var(--keepbg); color:var(--keep); } .gc.kept.on::before, .gc.locked::before { content:"● "; }
   .tg.mb { background:transparent; color:var(--muted); border:1.5px dashed var(--line); }
@@ -135,6 +132,46 @@
   tr.flag td { background:color-mix(in srgb, var(--warn) 9%, transparent); } tr.flag td:first-child { box-shadow:inset 4px 0 0 var(--warn); }
   .flagb { display:inline-block; margin-left:6px; padding:0 7px; border-radius:6px; background:var(--warnbg); color:var(--warn); border:1px solid var(--warn); font-size:12px; font-style:normal; font-weight:600; }
   tr.playing td { background:var(--keepbg); }
+  /* ===== one colour language for every column =====
+     grey = as it is now (✓ = a source agrees) · green = changed by you (↓ written on Write, ✓ already saved in Music)
+     blue dashed ? = suggestion, click to take it · amber / red ⚠ = check this (warnings only) */
+  :root { --wi:"↓ "; }
+  .tg, .gc, .chip.g, .chip.sug { border-radius:99px !important; }
+  .tg { border:1.5px solid transparent; padding:1px 9px; }
+  .tg.cur, .tg.kept, .tg.mb.same { background:var(--graybg); color:var(--fg); border-color:var(--line); border-style:solid; }
+  .tg.kept::before, .tg.cur::before { content:none; }
+  .tg .ok-mark { color:var(--ok); margin-left:4px; font-size:11px; }
+  .tg.wr, .tg.new, .tg.replaced { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }
+  .tg.wr::before, .tg.new::before, .tg.replaced::before { content:var(--wi); }
+  .tg.saved { background:var(--okbg); color:var(--ok); border-color:var(--ok); } .tg.saved::before { content:"✓ "; }
+  .tg.sug, .tg.mb.diff { background:transparent; color:var(--accent); border:1.5px dashed var(--accent); cursor:pointer; }
+  .tg.sug::before, .tg.mb.diff::before { content:"? "; }
+  .tg.sug:hover, .tg.mb.diff.click:hover { background:var(--acbg); filter:none; }
+  .tg.warn, .tg.qmid { background:var(--warnbg); color:var(--warn); border-color:var(--warn); } .tg.warn::before, .tg.qmid::before { content:"⚠ "; }
+  .tg.bad::before { content:"⚠ "; }
+  .tg.na { background:none; border:0; color:var(--muted); padding:0; }
+  .tg.edit { cursor:text; } .tg.edit:hover { border-bottom-style:dotted; border-color:var(--muted); }
+  .tg.wr.edit:hover { border-color:var(--ok); border-bottom-style:dotted; }
+  .tg .gx { margin-left:5px; padding:0 3px; border-radius:4px; font-weight:bold; opacity:.6; cursor:pointer; } .tg .gx:hover { opacity:1; background:rgba(128,128,128,.25); }
+  .oldv { font-size:12px; color:var(--muted); text-decoration:line-through; margin-top:1px; }
+  .nf { color:var(--muted); font-size:13px; }
+  .editin { width:80px; padding:2px 8px; font-size:13px; border-radius:99px; border:1.5px solid var(--accent); }
+  .track .q .tg.good { background:none; border:0; color:var(--muted); padding:0; font-weight:400; }
+  .dur.tg.qmid { font-size:12px; padding:0 7px; margin-left:4px; }
+  /* genre cards */
+  .gc { opacity:1 !important; border-width:1.5px; }
+  .gc.on, .gc.custom.on, .gc.medium.on, .gc.wsong.on, .gc.wart.on, .gc.high.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }
+  .gc.on::before { content:var(--wi); }
+  .gc.kept.on, .gc.locked { background:var(--graybg); color:var(--fg); border-color:var(--line); border-style:solid; }
+  .gc.kept.on::before, .gc.locked::before { content:none; }
+  .gc:not(.on):not(.locked) { background:transparent; color:var(--accent); border-color:var(--accent); border-style:dashed; }
+  .gc:not(.on):not(.locked)::before { content:"? "; }
+  /* playlists */
+  .chip.g { background:var(--graybg); color:var(--fg); border:1px solid var(--line); }
+  .chip.g.new { background:var(--okbg); color:var(--ok); border-color:var(--ok); } .chip.g.new .pn::before { content:"✓ "; }
+  .chip.g.smart { background:var(--graybg); color:var(--muted); }
+  .chip.sug { border:1px dashed var(--accent); color:var(--accent); } .chip.sug:hover { background:var(--acbg); color:var(--accent); border-color:var(--accent); }
+  .flagb { border-radius:99px; }
 </style>
 <link rel="stylesheet" href="/ui.css">
 <script src="/ui.js"></script>
@@ -172,7 +209,7 @@
       <label class="tcard"><input type="checkbox" id="optBpm" checked><span class="sw"></span>
         <span class="tx"><b>BPM<button type="button" class="help" data-help="Analysed BPM, rounded to 1 decimal, matched by exact file path." aria-label="About BPM">i</button></b><span class="one">From Rekordbox</span></span></label>
       <label class="tcard"><input type="checkbox" id="optYear" checked><span class="sw"></span>
-        <span class="tx"><b>Year<button type="button" class="help" data-help="Fills empty years, replaces or clears 1970 (cleared if MusicBrainz has no year). Other years only change if you edit them (✎). Source: always MusicBrainz (earliest release of the exact recording), never Rekordbox." aria-label="About Year">i</button></b><span class="one">From MusicBrainz</span></span></label>
+        <span class="tx"><b>Year<button type="button" class="help" data-help="Fills empty years, replaces or clears 1970 (cleared if MusicBrainz has no year). Other years only change if you click them to edit, or take the MusicBrainz suggestion. Source: always MusicBrainz (earliest release of the exact recording), never Rekordbox." aria-label="About Year">i</button></b><span class="one">From MusicBrainz</span></span></label>
       <label class="tcard"><input type="checkbox" id="optGenre" checked><span class="sw"></span>
         <span class="tx"><b>Genres<button type="button" class="help" data-help="Fills empty genre tags; existing ones can be edited in the table. High-confidence genres are pre-selected; if there are none, the best medium one is. Other medium ones are offered for you to click. About 2–3 seconds per track." aria-label="About Genres">i</button></b><span class="one">MusicBrainz, Wikipedia on request</span></span></label>
       <label class="tcard"><input type="checkbox" id="optQuality"><span class="sw"></span>
@@ -548,12 +585,16 @@ function renderChips() {
                           ["Only a medium genre", cnt(r => r.genre && r.genre.high && !r.genre.high.length && r.genre.medium.length && r.genre.editable && !r.genre.existing)]);
   if (W.cleanup) chips.push(["Tag fixes", cnt(r => r.cleanup && r.cleanup.changes.length)]);
   $("chips").replaceChildren(...chips.map(([k, v]) => el("span", {class: "chip"}, k + ": ", el("b", {}, v))));
-  $("legend").replaceChildren(...(W.genre || W.year || W.bpm ? [el("span", {class: "tg new"}, "will be written"), el("span", {class: "tg mb diff"}, "suggestion, click to take it"), el("span", {class: "tg kept"}, "already in your tag"),
-    "  ✎ edits a value. ", el("button", {type: "button", class: "help", "data-help-for": "legendMore", "aria-label": "More about the colours"}, "i")] : []));
+  $("legend").replaceChildren(...(W.genre || W.year || W.bpm || W.cleanup ? [el("span", {class: "tg cur"}, "as it is now"), el("span", {class: "tg wr"}, "will be written"),
+    el("span", {class: "tg saved"}, "saved in Music"), el("span", {class: "tg sug"}, "suggestion, click to take it"), el("span", {class: "tg warn"}, "check this"),
+    "  Click a value to edit it. ", el("button", {type: "button", class: "help", "data-help-for": "legendMore", "aria-label": "More about the colours"}, "i")] : []));
   $("legendMore").replaceChildren(
-    el("p", {}, "Tags: ", tg("kept", "stays"), tg("replaced", "replaces the old value"), tg("new", "fills an empty tag"), tg("mb same", "confirmed by MusicBrainz / Rekordbox"), tg("na", "nothing found"), tg("mb diff", "source differs (shown only, never written)"), " Click an amber Rekordbox BPM to use it."),
-    ...(W.genre ? [el("p", {}, "Genre cards: ", el("span", {class: "gc locked"}, "your current tag (click × to remove)"), " ", el("span", {class: "gc high on"}, "will be written"), " ",
-      el("span", {class: "gc medium"}, "suggestion (click to add)"), " ", el("span", {class: "gc wart"}, "from the artist's Wikipedia page (lower confidence)"), ` Up to ${data.max_genres} per track; drag to reorder.`)] : []));
+    el("p", {}, el("b", {}, "Grey"), ": your current tag or playlist; a small ✓ means MusicBrainz or Rekordbox agrees. ",
+      el("b", {}, "Green ↓"), ": written into the MP3 on Write; the old value is shown struck through below, × keeps the old value. ",
+      el("b", {}, "Green ✓"), ": a rating or playlist already saved in Music. ",
+      el("b", {}, "Blue dashed ?"), ": a suggestion from MusicBrainz, Wikipedia, Rekordbox or your playlists; click to take it (artist-level Wikipedia guesses are in italics). ",
+      el("b", {}, "Amber / red ⚠"), ": check this track (length, format, low audio quality)."),
+    ...(W.genre ? [el("p", {}, `Genres: up to ${data.max_genres} per track; drag to reorder; × removes a current genre.`)] : []));
 }
 function buildRow(r, W, locked, memTds) {
     const play = r.path ? el("button", {class: "play", title: "Preview this track"}, "▶") : null;
@@ -596,27 +637,29 @@ function updateQuality() {
 const tg = (cls, text, title) => el("span", {class: "tg " + cls, title: title || ""}, text);
 const yr4 = s => (String(s || "").match(/\d{4}/) || [""])[0];
 
-// small pencil next to an existing tag: click, type a value, Enter. `set(value)` stores it, "" is allowed when allowEmpty.
-function pencil(r, locked, current, set, allowEmpty) {
-  if (locked || !r.path) return "";
-  const b = el("button", {class: "pen", title: "Edit this tag"}, "✎");
-  b.onclick = () => {
+// chips: cur = as it is now, wr = will be written, sug = suggestion (click to take it)
+const now = (text, title, agrees) => { const t = tg("cur", text, title); if (agrees) t.append(el("span", {class: "ok-mark", title: agrees}, "✓")); return t; };
+const wr = (text, title) => tg("wr", text, title);
+function sug(text, title, locked, take) { const t = tg("sug", text, title + (locked ? "" : "\nClick to take it")); if (!locked) t.onclick = e => { e.stopPropagation(); take(); render(); }; return t; }
+const oldv = (text, title) => el("div", {class: "oldv", title: title || "value now in the file"}, text);
+const nf = title => el("span", {class: "nf", title: title || ""}, "– not found");
+function undoX(onclick) { const x = el("span", {class: "gx", title: "Don't change this"}, "×"); x.onclick = e => { e.stopPropagation(); onclick(); render(); }; return x; }
+// click a value to edit it in place: Enter or leaving the field saves, Esc cancels
+function editable(chip, r, locked, current, set, allowEmpty) {
+  if (locked || !r.path) return chip;
+  chip.classList.add("edit"); chip.title = (chip.title ? chip.title + "\n" : "") + "Click to edit";
+  chip.onclick = e => {
+    if (e.target.classList.contains("gx")) return;
     const i = el("input", {type: "text", class: "editin", value: current || ""});
-    i.onkeydown = e => {
-      if (e.key === "Escape") render();
-      if (e.key !== "Enter") return;
-      e.preventDefault(); const v = i.value.trim();
-      if (!v && !allowEmpty) return render();
-      set(v); render();
-    };
-    b.replaceWith(i); i.focus(); i.select();
+    let done = false;
+    const finish = save => { if (done) return; done = true; const v = i.value.trim(); if (save && v !== String(current || "") && (v || allowEmpty)) set(v); render(); };
+    i.onkeydown = ev => { if (ev.key === "Escape") finish(false); else if (ev.key === "Enter") { ev.preventDefault(); finish(true); } };
+    i.onblur = () => finish(true);
+    chip.replaceWith(i); i.focus(); i.select();
   };
-  return b;
+  return chip;
 }
-const pendingBox = (checked, onoff) => { const c = el("input", {type: "checkbox", checked}); c.onchange = () => onoff(c.checked); return c; };
 
-// Year: new (was empty) = green, replaced (was 1970) = amber, kept (real year stays) = blue.
-// Confirmed by MusicBrainz = only the green dashed chip. Cleared 1970 = only the struck-through amber dashed chip.
 const mmss = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
 const lenOut = s => s > 0 && (s < 60 || s > 600);
 function lenTag(r) {   // "(6:00)" behind the title; amber when shorter than 1 or longer than 10 minutes
@@ -721,7 +764,7 @@ function plCell(td, r) {
   for (const s of (r.sug || [])) {
     const p = treeById[s.id]; if (!p || (r.inPl || []).includes(p.id)) continue;
     const why = s.why === "learned" ? `${s.pct}% of your “${s.genre}” tracks (${s.count}) are in this playlist` : `“${s.genre}” is in the name of this playlist`;
-    const g = el("span", {class: "chip sug", title: `${plPath(p).join(" / ")}\n${why}\nClick to add`}, "＋ " + p.name);
+    const g = el("span", {class: "chip sug", title: `${plPath(p).join(" / ")}\n${why}\nClick to add`}, p.name);
     g.onclick = async e => { e.stopPropagation(); g.classList.add("busy"); await addTo(r, p, td); };
     ghosts.append(g);
   }
@@ -882,76 +925,77 @@ async function openPicker(btn, r, td) {
 }
 document.addEventListener("mousedown", e => { if (picker && !picker.contains(e.target) && !e.target.classList.contains("padd")) closePicker(); });
 function pendCell(state) {
-  return el("span", {class: state === "working" ? "muted work" : "muted", title: state === "working" ? "being analysed right now" : "queued"}, state === "working" ? "⏳ analysing…" : "· waiting");
+  return el("span", {class: "skel", style: state === "working" ? "" : "opacity:.45", title: state === "working" ? "being analysed right now" : "queued"});
 }
 function yearCell(r, locked) {
-  const x = r.year, out = el("div"), writable = x.action === "WRITE";
+  const x = r.year, out = el("div"), writable = x.action === "WRITE", has = yr4(x.existing);
   const edit = S.yearSet[r.index];
+  const setYear = v => { if (v === has) delete S.yearSet[r.index]; else S.yearSet[r.index] = v; };
   if (edit !== undefined && !x.result) {
-    put(out, pendingBox(true, () => { delete S.yearSet[r.index]; render(); }), " ");
-    if (x.existing) put(out, tg("old", x.existing, "current tag"), "→ ");
-    put(out, edit ? tg("replaced", edit, "edited by you") : tg("old cleared", x.existing || "", "year will be cleared"));
+    const c = edit ? wr(edit, "edited by you") : wr("cleared", "the year tag will be emptied");
+    if (!locked) c.append(undoX(() => delete S.yearSet[r.index]));
+    put(out, editable(c, r, locked, edit, setYear, true));
+    if (x.existing) put(out, oldv(x.existing));
     return out;
   }
   if (writable || x.result) {
-    const c = el("input", {type: "checkbox", checked: S.year.has(r.index) || !!x.result, disabled: locked});
-    c.onchange = () => { c.checked ? S.year.add(r.index) : S.year.delete(r.index); updateApply(); };
-    put(out, c, " ");
-    if (x.existing && !x.proposed) put(out, tg("old cleared", x.existing, "placeholder 1970 is removed (no MusicBrainz year)"));
-    else if (x.existing) put(out, tg("old", x.existing, "current tag"), "→ ", tg("replaced", x.proposed, "replaced (placeholder 1970)"));
-    else put(out, tg("new", x.proposed, "filled: the tag was empty"));
+    const on = S.year.has(r.index) || !!x.result;
+    if (on) {
+      const c = x.existing && !x.proposed ? wr("cleared", "placeholder 1970 is removed (no MusicBrainz year)") : wr(x.proposed, x.existing ? "replaces the placeholder 1970 (MusicBrainz)" : "fills the empty tag (MusicBrainz)");
+      if (!locked) c.append(undoX(() => S.year.delete(r.index)));
+      put(out, editable(c, r, locked, x.proposed || "", setYear, true));
+      if (x.existing) put(out, oldv(x.existing));
+    } else {
+      put(out, x.existing ? editable(now(x.existing, "current tag"), r, locked, has, setYear, true) : el("span", {class: "nf"}, "–"), " ",
+          sug(x.proposed || "clear", "MusicBrainz", locked, () => S.year.add(r.index)));
+    }
     put(out, " ", resultBadge(x.result));
     return out;
   }
   if (x.existing) {
-    const pen = pencil(r, locked, yr4(x.existing), v => { S.yearSet[r.index] = v; }, true);
-    if (x.proposed && yr4(x.existing) === String(x.proposed)) {
-      put(out, tg("mb same", x.proposed, "confirmed by MusicBrainz"), pen);
-      return out;
-    }
-    put(out, tg("kept", x.existing, "kept unless you edit it"), pen);
-    if (x.proposed) put(out, el("div", {class: "mbrow"}, tg("mb diff", x.proposed, "MusicBrainz says something else (not written)")));
+    const same = x.proposed && has === String(x.proposed);
+    put(out, editable(now(x.existing, "current tag", same ? "MusicBrainz agrees" : ""), r, locked, has, setYear, true));
+    if (x.proposed && !same) put(out, " ", sug(x.proposed, "MusicBrainz says something else", locked, () => { S.yearSet[r.index] = String(x.proposed); }));
     return out;
   }
-  put(out, tg("na", "N/A", x.detail || "no exact MusicBrainz match with a date"));
+  put(out, editable(nf(x.detail || "no exact MusicBrainz match with a date"), r, locked, "", setYear, false));
   return out;
 }
 
-// BPM: same colour logic as year. new (tag empty) = green, replaced = amber, kept = blue;
-// the Rekordbox value for a kept tag is shown dashed: green if equal to the tag, amber if different (click it to use it).
 function bpmCell(r, locked) {
   const x = r.bpm, out = el("div"), writable = x.action === "UPDATE";
-  const edit = S.bpmSet[r.index];
+  const edit = S.bpmSet[r.index], ok = v => /^\d+(\.\d+)?$/.test(v) && +v > 0;
+  const setBpm = v => { if (!ok(v)) return; if (x.existing && parseFloat(v) === parseFloat(x.existing)) delete S.bpmSet[r.index]; else S.bpmSet[r.index] = v; };
   if (edit !== undefined && !x.result) {
-    put(out, pendingBox(true, () => { delete S.bpmSet[r.index]; render(); }), " ");
-    put(out, tg("old", x.existing, "current tag"), "→ ", tg("replaced", edit, edit === x.rb ? "Rekordbox BPM (click the checkbox to undo)" : "edited by you"));
+    const c = wr(edit, edit === x.rb ? "Rekordbox BPM" : "edited by you");
+    if (!locked) c.append(undoX(() => delete S.bpmSet[r.index]));
+    put(out, editable(c, r, locked, edit, setBpm, false));
+    if (x.existing) put(out, oldv(x.existing));
     return out;
   }
   if (writable || x.result) {
-    const c = el("input", {type: "checkbox", checked: S.bpm.has(r.index) || !!x.result, disabled: locked});
-    c.onchange = () => { c.checked ? S.bpm.add(r.index) : S.bpm.delete(r.index); updateApply(); };
-    put(out, c, " ");
-    if (x.existing) put(out, tg("old", x.existing, "current tag"), "→ ", tg("replaced", x.rb, "replaced with Rekordbox BPM"));
-    else put(out, tg("new", x.rb, "filled: the tag was empty"));
+    const on = S.bpm.has(r.index) || !!x.result;
+    if (on) {
+      const c = wr(x.rb, x.existing ? "replaced with the Rekordbox BPM" : "fills the empty tag (Rekordbox)");
+      if (!locked) c.append(undoX(() => S.bpm.delete(r.index)));
+      put(out, editable(c, r, locked, x.rb, setBpm, false));
+      if (x.existing) put(out, oldv(x.existing));
+    } else {
+      put(out, x.existing ? editable(now(x.existing, "current tag"), r, locked, x.existing, setBpm, false) : el("span", {class: "nf"}, "–"), " ",
+          sug(x.rb, "Rekordbox BPM", locked, () => S.bpm.add(r.index)));
+    }
     put(out, " ", resultBadge(x.result));
     return out;
   }
   const na = /missing, zero or invalid/.test(x.detail || "");
   if (x.existing) {
-    const pen = pencil(r, locked, x.existing, v => { if (/^\d+(\.\d+)?$/.test(v) && +v > 0) S.bpmSet[r.index] = v; }, false);
     const same = x.rb && Math.abs(parseFloat(x.existing) - parseFloat(x.rb)) < 1;
-    if (same) { put(out, tg("mb same", x.existing, "confirmed: Rekordbox agrees"), pen); return out; }
-    put(out, tg("kept", x.existing, "kept unless you edit it"), pen);
-    if (na) put(out, tg("na", "N/A", "Rekordbox BPM missing, zero or invalid"));
-    else if (x.rb) {
-      const chip = tg("mb diff" + (locked ? "" : " click"), x.rb, locked ? "Rekordbox BPM" : "Rekordbox says something else: click to use it for the mp3 tag");
-      if (!locked) chip.onclick = () => { S.bpmSet[r.index] = x.rb; render(); };
-      put(out, el("div", {class: "mbrow"}, el("span", {class: "tag-label"}, "Rekordbox"), chip));
-    }
+    put(out, editable(now(x.existing, "current tag", same ? "Rekordbox agrees" : ""), r, locked, x.existing, setBpm, false));
+    if (!same && !na && x.rb) put(out, " ", sug(x.rb, "Rekordbox says something else", locked, () => { S.bpmSet[r.index] = x.rb; }));
     return out;
   }
-  if (na) { put(out, tg("na", "N/A", "Rekordbox BPM missing, zero or invalid")); return out; }
-  put(out, el("span", {class: "skip", title: x.detail || ""}, x.rb || "–"));   // the reason is the tooltip, so the column stays narrow
+  if (na) { put(out, editable(nf("Rekordbox BPM missing, zero or invalid"), r, locked, "", setBpm, false)); return out; }
+  put(out, editable(el("span", {class: "nf", title: x.detail || ""}, x.rb || "–"), r, locked, "", setBpm, false));
   return out;
 }
 
@@ -1046,13 +1090,14 @@ async function wikiLookup(r, btn) {
 
 function cleanupCell(r, locked) {
   const c = r.cleanup, out = el("div");
-  if (!c.changes.length) { put(out, el("span", {class: "muted"}, c.detail || "nothing to clean")); return out; }
+  if (!c.changes.length) { put(out, el("span", {class: "nf"}, c.detail || "nothing to clean")); return out; }
   const sel = S.cleanup[r.index] || (S.cleanup[r.index] = new Set());
   c.changes.forEach(ch => {
-    const cb = el("input", {type: "checkbox", checked: sel.has(ch.field) || (!!c.result && c.result === "ok"), disabled: locked});
-    cb.onchange = () => { cb.checked ? sel.add(ch.field) : sel.delete(ch.field); updateApply(); };
-    put(out, el("div", {class: "diff"}, cb, " ", el("span", {class: "muted"}, ch.field + ": "), el("del", {}, ch.old || "(empty)"), " → ", el("ins", {}, ch.new),
-               el("span", {class: "muted"}, `  [${ch.reason}]`)));
+    const on = sel.has(ch.field) || (!!c.result && c.result === "ok"), line = el("div", {class: "diff", title: ch.reason});
+    put(line, el("span", {class: "muted"}, ch.field + " "));
+    if (on) { const w = wr(ch.new, ch.reason); if (!locked) w.append(undoX(() => sel.delete(ch.field))); put(line, w, oldv(ch.old || "(empty)")); }
+    else put(line, sug(ch.new, ch.reason, locked, () => sel.add(ch.field)));
+    put(out, line);
   });
   put(out, resultBadge(c.result));
   return out;
@@ -1112,12 +1157,12 @@ function review(savedOnly) {
   if (mus.length) {
     const byRow = new Map(); mus.forEach(v => (byRow.get(v.row) || byRow.set(v.row, []).get(v.row)).push(v.text));
     sec.push(el("h3", {}, "Already saved in Music"), el("table", {}, ...[...byRow].map(([i, t]) => { const r = rows.get(i) || {};
-      return el("tr", {}, el("td", {}, el("b", {}, r.title || "(untitled)"), " ", el("span", {class: "muted"}, r.artist || "")), el("td", {}, ...t.map(x => el("span", {class: "tg kept"}, x)))); })));
+      return el("tr", {}, el("td", {}, el("b", {}, r.title || "(untitled)"), " ", el("span", {class: "muted"}, r.artist || "")), el("td", {}, ...t.map(x => el("span", {class: "tg saved"}, x)))); })));
   }
   $("review").classList.toggle("savedonly", !!savedOnly);
   $("reviewCancel").textContent = savedOnly ? "Close" : "Cancel"; $("review").querySelector("h2").textContent = savedOnly ? "Changes saved in Music" : "Write these changes?";
   $("reviewList").replaceChildren(...(savedOnly ? [] : [el("h3", {}, "To write into the MP3 files")]), el("table", {class: savedOnly ? "hidden" : ""}, ...[...by].sort((a, b) => a[0] - b[0]).map(([i, ks]) => { const r = rows.get(i) || {};
-    return el("tr", {}, el("td", {}, el("b", {}, r.title || "(untitled)"), " ", el("span", {class: "muted"}, r.artist || "")), el("td", {}, ...[...ks].map(k => el("span", {class: "tg new"}, k)))); })), ...sec);
+    return el("tr", {}, el("td", {}, el("b", {}, r.title || "(untitled)"), " ", el("span", {class: "muted"}, r.artist || "")), el("td", {}, ...[...ks].map(k => el("span", {class: "tg wr"}, k)))); })), ...sec);
   return new Promise(res => {
     const d = $("review"), done = v => { d.close(); res(v); };
     $("reviewGo").onclick = () => done(true); $("reviewCancel").onclick = () => done(false); d.oncancel = () => res(false);
