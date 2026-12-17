@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "webui", "runtimeExecutable": ".venv/bin/python", "runtimeArgs": ["webui.py", "--port", "8799", "--no-browser"], "port": 8799 }
+  ]
+}

@@ -18,8 +18,6 @@
   #sideTab { position:fixed; right:0; top:90px; z-index:6; border-radius:8px 0 0 8px; padding:8px 10px; }
   h1 { font-size:22px; margin:0 0 4px; } .sub { color:var(--muted); margin:0 0 20px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
-  nav { display:flex; gap:6px; margin-bottom:18px; } nav a { padding:7px 14px; border-radius:8px; border:1px solid var(--line); color:var(--fg); text-decoration:none; }
-  nav a.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
   input[type=text] { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); width:100%; min-width:0; }
   input.edited { border-color:var(--cust); background:var(--custbg); }
   button { font:inherit; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); padding:9px 16px; cursor:pointer; }
@@ -77,10 +75,12 @@
   .editin { padding:1px 6px; font-size:13px; }
   details summary { cursor:pointer; color:var(--muted); font-size:13px; }
 </style>
+<link rel="stylesheet" href="/ui.css">
+<script src="/ui.js"></script>
 </head>
 <body>
 <main>
-  <nav><a href="/" class="on">Import</a><a href="/bpm">BPM &amp; Genres</a><a href="/genres">Genres</a><a href="/setup" style="margin-left:auto">Setup</a></nav>
+  <nav class="topnav" data-page="import"></nav>
   <h1>Import</h1>
   <p class="sub">WAV → 320 kbps CBR MP3 (the WAV goes to the Trash after the MP3 is verified), then set the Artist tag (“A/B” → “A, B”) and name every MP3 “ARTIST - TITLE.mp3” from it. You see a preview first; nothing changes until you press “Apply”.</p>
 
@@ -92,7 +92,7 @@
     </div>
     <div class="row" style="margin-top:10px;gap:18px">
       <label class="row" style="gap:6px"><input type="checkbox" id="rec" checked> include subfolders</label>
-      <span class="muted">Audio quality (frequency cutoff) is measured automatically in the background. Missing years are filled on the BPM &amp; Genres tab.</span>
+      <span class="muted">Audio quality (frequency cutoff) is measured automatically in the background. Missing years are filled on the Track Editor tab.</span>
     </div>
     <div id="progress" class="hidden"><div class="bar"><div id="barFill"></div></div><span class="muted" id="progressText"></span></div>
     <div class="err hidden" id="error"></div>

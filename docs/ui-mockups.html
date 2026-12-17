@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DJ Tag Tools UI ideas</title>
+<meta name="claude:search" content="UI improvement proposals for a local DJ track tagging tool, with visual mockups. Each section shows the current problem and two or three design variations to choose from, covering navigation, workflow steps, options, the track table, filters and the save bar.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f4,#141413);--card:light-dark(#fff,#1e1e1c);--ink:light-dark(#1d1d1b,#ecece8);--mu:light-dark(#6b6b66,#9a9a93);--line:light-dark(#e1e1dc,#33332f);--ac:light-dark(#2f5bea,#7c9bff);--acbg:light-dark(#e6ecfd,#1c2647);
+--ok:light-dark(#1d7a46,#6fd49b);--okbg:light-dark(#e3f4ea,#173326);--wa:light-dark(#8a5a00,#f0c15c);--wabg:light-dark(#fdf0d5,#3a2e12);--bad:light-dark(#b3261e,#ff8a80);--badbg:light-dark(#fbe4e2,#3d1c1a);--keep:light-dark(#1c5fa8,#7db4f0);--keepbg:light-dark(#e1eefb,#16293d);--cust:light-dark(#5b3fc4,#b7a4ff);--custbg:light-dark(#ece7fb,#2b2447);--sea:#0a2540;--sky:#8fd3ff;--pink:#ff5c8a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",-apple-system,sans-serif;overflow-x:clip}
+.scroll{overflow-x:auto}
+header.hero{background:var(--sea);color:#fff;padding:56px 20px 40px}
+.w{max-width:1240px;margin:0 auto;padding:0 20px}
+header h1{font-weight:300;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 14px}
+header p{max-width:66ch;color:#cfe6f7;margin:0 0 22px}
+nav.toc{display:flex;gap:8px;flex-wrap:wrap}
+nav.toc a{color:var(--sky);border:1px solid #23466b;border-radius:99px;padding:6px 12px;text-decoration:none;font-size:14px}
+nav.toc a:hover{background:#12355a}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:28px}
+.sum div{background:#10304f;border-radius:10px;padding:14px}
+.sum b{display:block;color:var(--sky);font-size:15px}.sum span{font-size:14px;color:#cfe6f7}
+section{padding:44px 0;border-bottom:1px solid var(--line)}
+section h2{font-size:30px;line-height:1.1;margin:0 0 8px;font-weight:700}
+.lead{color:var(--mu);max-width:70ch;margin:0 0 20px}
+.prob{background:var(--badbg);color:var(--bad);border-radius:8px;padding:10px 14px;font-size:15px;margin:0 0 20px;max-width:900px}
+.vars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px}
+.var{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.var h3{margin:0;font-size:18px}.var h3 i{font-style:normal;color:var(--pink);margin-right:6px}
+.var .note{font-size:14px;color:var(--mu);margin:0}
+.rec{align-self:flex-start;background:var(--pink);color:#fff;font-size:13px;font-weight:600;border-radius:99px;padding:2px 10px}
+.mock{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:12px;font:14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;overflow:hidden}
+.mock .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 12px;font-size:13px;color:var(--ink);white-space:nowrap}
+.btn.p{background:var(--ac);border-color:var(--ac);color:#fff}
+.btn.g{background:var(--ok);border-color:var(--ok);color:#fff}
+.pill{display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 9px;font-size:12px;white-space:nowrap}
+.ok{background:var(--okbg);color:var(--ok)}.wa{background:var(--wabg);color:var(--wa)}.bad{background:var(--badbg);color:var(--bad)}.kp{background:var(--keepbg);color:var(--keep)}.cu{background:var(--custbg);color:var(--cust)}.gr{background:color-mix(in srgb,var(--mu) 15%,transparent);color:var(--mu)}
+.dash{border:1px dashed currentColor;background:transparent}
+.mu{color:var(--mu)}.sm{font-size:12px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line)}
+.tabs span{padding:8px 12px;font-size:13px;color:var(--mu);border-bottom:2px solid transparent}
+.tabs span.on{color:var(--ink);border-color:var(--ac);font-weight:600}
+.side{display:grid;grid-template-columns:120px 1fr;gap:10px}
+.side nav{display:flex;flex-direction:column;gap:2px}
+.side nav span{padding:7px 9px;border-radius:7px;font-size:13px;color:var(--mu)}
+.side nav span.on{background:var(--acbg);color:var(--ac);font-weight:600}
+.steps{display:flex;gap:0;align-items:center}
+.steps div{flex:1;text-align:center;font-size:12px;color:var(--mu)}
+.steps div b{display:grid;place-items:center;width:26px;height:26px;margin:0 auto 4px;border-radius:50%;border:2px solid var(--line);font-size:12px}
+.steps div.d b{background:var(--ok);border-color:var(--ok);color:#fff}.steps div.on b{border-color:var(--ac);color:var(--ac)}.steps div.on{color:var(--ink);font-weight:600}
+.steps i{flex:.5;height:2px;background:var(--line)}
+.tog{display:flex;gap:10px;align-items:flex-start;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--card)}
+.tog.on{border-color:var(--ac);background:var(--acbg)}
+.sw{flex:none;width:30px;height:18px;border-radius:99px;background:var(--line);position:relative;margin-top:2px}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.tog.on .sw{background:var(--ac)}.tog.on .sw::after{left:14px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.chipsel{border:1px solid var(--line);border-radius:99px;padding:5px 11px;font-size:13px;background:var(--card)}
+.chipsel.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font-weight:600;color:var(--mu);font-size:12px;padding:6px;border-bottom:1px solid var(--line)}
+td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.trk b{display:block}.trk span{color:var(--mu);font-size:12px}
+.prog{height:4px;border-radius:99px;background:var(--line);overflow:hidden}.prog i{display:block;height:100%;background:var(--ok)}
+.ring{width:22px;height:22px;border-radius:50%;flex:none}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--sea);color:#fff;border-radius:10px;padding:10px 12px}
+.bar .btn{border-color:#2c4f75}
+.wave{height:30px;flex:1;background:repeating-linear-gradient(90deg,var(--ac) 0 2px,transparent 2px 4px);mask:linear-gradient(0deg,#000 20%,transparent 21%,transparent 79%,#000 80%),radial-gradient(ellipse at 30% 50%,#000 40%,transparent 70%),radial-gradient(ellipse at 70% 50%,#000 35%,transparent 70%);opacity:.8;border-radius:4px}
+.kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:11px;font-family:ui-monospace,monospace}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:8px}
+.li{padding:7px 8px;border-radius:7px;display:flex;justify-content:space-between;gap:6px;align-items:center}
+.li.on{background:var(--acbg)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.prio{counter-reset:p;display:grid;gap:10px;max-width:900px;padding:0;list-style:none}
+.prio li{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.prio li::before{counter-increment:p;content:counter(p);font-size:26px;font-weight:300;color:var(--pink);text-align:center}
+.prio em{font-style:normal;font-size:13px;color:var(--mu);white-space:nowrap}
+footer{background:var(--sea);color:#cfe6f7;padding:28px 0;font-size:14px}
+@media(max-width:600px){.side{grid-template-columns:1fr}.side nav{flex-direction:row;flex-wrap:wrap}.split{grid-template-columns:1fr}.prio li{grid-template-columns:34px 1fr}.prio em{grid-column:2}}
+</style></head><body>
+
+<header class="hero"><div class="w">
+<h1>Make DJ Tag Tools feel like one calm workflow</h1>
+<p>The tool already does a lot. The UI shows all of it at once: long help paragraphs, nine table columns, nine filter controls in one row and seven chip colours explained in a one-line legend. These proposals keep every feature but show it when it's needed. Each section lists the problem and two or three variations to pick from; the pink tag marks my pick.</p>
+<nav class="toc">
+<a href="#nav">Navigation</a><a href="#flow">Workflow steps</a><a href="#opts">Options</a><a href="#tbl">Track table</a><a href="#filters">Filters</a><a href="#status">Colours &amp; legend</a><a href="#apply">Save bar &amp; player</a><a href="#look">Look &amp; feel</a><a href="#order">Order of work</a>
+</nav>
+<div class="sum">
+<div><b>Show less at once</b><span>Help text into "?" popovers, options as toggles, filters in one menu.</span></div>
+<div><b>One status per track</b><span>A "done" ring replaces reading 9 columns to see what's missing.</span></div>
+<div><b>Clear stages</b><span>Pick source → preview → write, always visible.</span></div>
+<div><b>Same look on every tab</b><span>Shared header, buttons and chip styles across Import, BPM &amp; Genres and Genres.</span></div>
+</div>
+</div></header>
+
+<main class="w">
+
+<section id="full">
+<h2>Your choices, as one page</h2>
+<p class="lead">Track Editor after pressing Preview: nav B with the new tab names, the setup card collapsed (flow B), quick tabs (filters A), compact rows (table A, no ring), three chip meanings (colours A, shown with the pencil icon), dark save bar (save A) and the docked player (player 1 below).</p>
+<div class="mock" style="padding:16px;font-size:14px">
+ <div class="row" style="justify-content:space-between"><b style="font-size:16px">DJ Tag Tools</b><span class="mu sm">⚙ Setup</span></div>
+ <div class="tabs" style="margin-top:8px"><span>Import</span><span class="on">Track Editor</span><span>Genres Cleanup</span></div>
+ <p class="mu sm" style="margin:8px 0 12px">Copy BPM, year and genres into your tags, rate tracks and sort them into playlists. Nothing is written until you press Write.</p>
+ <div class="card row" style="justify-content:space-between"><span><b>Music app</b> · *Club › House Promos · <span class="mu">BPM · Year · Genres</span></span><span class="btn">Change</span></div>
+ <div class="card" style="margin-top:10px">
+  <div class="row"><span class="btn" style="flex:1;color:var(--mu)">⌕ Search tracks</span><span class="btn">Filter · 1</span><span class="btn">Newest first ▾</span><span class="btn">⋯</span><span class="sm mu">Updating…</span></div>
+  <div class="row" style="margin-top:8px"><span class="chipsel on">All 100</span><span class="chipsel">To do 37</span><span class="chipsel">Missing BPM 8</span><span class="chipsel">No genre 5</span><span class="chipsel">No playlist 21</span><span class="chipsel">No rating 14</span><span class="sm mu" style="margin-left:auto">☐ Hide complete</span></div>
+  <div class="scroll" style="margin-top:8px"><table>
+   <tr><th>#</th><th>Track</th><th>BPM</th><th>Year</th><th>Genres</th><th>Playlists</th><th>Cleanup</th></tr>
+   <tr style="background:var(--acbg)"><td>1</td><td class="trk"><b>▶ Midnight Run <span class="pill ok" title="20 kHz">HQ</span></b><span>Kerri Chandler · ★★★★☆ · 6:12</span></td><td><span class="pill ok">✎ 124</span></td><td><span class="pill kp">● 2024</span></td><td><span class="pill ok">✎ Deep House</span> <span class="pill wa dash">? Garage</span></td><td><span class="pill kp">House › Deep ✕</span> <span class="pill gr dash">＋ Warmup</span></td><td class="mu">–</td></tr>
+   <tr><td>2</td><td class="trk"><b>Lose Control <span class="pill wa">18k</span></b><span>Unknown Artist · ☆☆☆☆☆ · 0:48</span></td><td><span class="pill bad">? none</span></td><td class="mu">–</td><td><span class="pill wa dash">? House</span> <span class="pill gr">Wikipedia</span></td><td><span class="pill gr">＋ Playlist</span></td><td><span class="pill ok">✎ Artist "A/B" → "A, B"</span></td></tr>
+   <tr><td>3</td><td class="trk"><b>Sundown <span class="pill ok">HQ</span></b><span>Mira Kalix · ★★★☆☆ · 7:01</span></td><td><span class="pill kp">● 122</span></td><td><span class="pill ok">✎ 2025</span></td><td><span class="pill kp">● Tech House</span></td><td><span class="pill kp">Peak ✕</span></td><td class="mu">–</td></tr>
+  </table></div>
+  <div class="row" style="justify-content:center;margin-top:8px"><span class="sm mu">Showing 100 newest</span><span class="btn">Load 100 more</span></div>
+ </div>
+ <div class="card row" style="margin-top:10px"><span class="btn">⏮</span><span class="btn p">❚❚</span><span class="btn">⏭</span><span class="trk sm"><b>Midnight Run</b><span>1:48 / 6:12 · 124 BPM</span></span><div class="wave"></div><span class="btn">?</span></div>
+ <div class="bar" style="margin-top:8px"><span><b>23 changes</b> <span style="color:#cfe6f7">· 8 BPM · 12 genres · 3 years</span></span><span class="row"><span class="sm" style="color:#cfe6f7">☐ add backup</span><span class="btn" style="background:transparent;color:#fff">Review</span><span class="btn" style="background:var(--pink);border-color:var(--pink);color:#fff">Write 23 changes</span></span></div>
+ <div class="row" style="justify-content:flex-end;margin-top:6px"><span class="card sm" style="padding:6px 10px">★★★★ saved to Music · <u>Undo</u></span></div>
+</div>
+<p class="sm mu">Sample tracks. "Undo" toast after a rating or playlist change; "?" opens the shortcuts sheet.</p>
+
+<h3 style="margin:28px 0 8px;font-size:22px">Icon for "will be written": 5 options</h3>
+<p class="lead">"?" stays for suggestions and "●" for what's already in your tag. Pick the one for new values:</p>
+<div class="vars" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))">
+ <div class="var"><h3><i>1</i>Pencil ✎</h3><div class="row"><span class="pill ok">✎ 124</span><span class="pill ok">✎ Deep House</span></div><p class="note">"Will be edited". Already used for manual edits today, so needs a different glyph there.</p></div>
+ <div class="var"><h3><i>2</i>Plus ＋</h3><div class="row"><span class="pill ok">＋ 124</span><span class="pill ok">＋ Deep House</span></div><p class="note">"Added". Clashes with "＋ Playlist" / "＋ add genre" buttons.</p></div>
+ <div class="var"><span class="rec">Pick</span><h3><i>3</i>Arrow into tag ↓</h3><div class="row"><span class="pill ok">↓ 124</span><span class="pill ok">↓ Deep House</span></div><p class="note">"Goes into the file". Unique, reads well next to ● (already there).</p></div>
+ <div class="var"><h3><i>4</i>Spark ✦</h3><div class="row"><span class="pill ok">✦ 124</span><span class="pill ok">✦ Deep House</span></div><p class="note">"New". Friendly, but says less about writing.</p></div>
+ <div class="var"><h3><i>5</i>Arrow change →</h3><div class="row"><span class="pill ok">120 → 124</span><span class="pill ok">→ Deep House</span></div><p class="note">Shows the old value when there is one. Most informative, wider cells.</p></div>
+</div>
+
+<h3 style="margin:28px 0 8px;font-size:22px">Player: layout options</h3>
+<div class="vars">
+ <div class="var"><span class="rec">Pick</span><h3><i>1</i>Docked above the save bar</h3><div class="mock"><div class="card row"><span class="btn p">▶</span><span class="trk sm"><b>Midnight Run</b><span>124 BPM</span></span><div class="wave"></div></div><div class="bar" style="margin-top:6px;padding:6px 10px"><span class="sm">23 changes</span><span class="btn" style="background:var(--pink);border-color:var(--pink);color:#fff">Write</span></div></div><p class="note">Always reachable, never covers the table header.</p></div>
+ <div class="var"><h3><i>2</i>Inside the playing row</h3><div class="mock"><div class="card sm"><b>▶ Midnight Run</b><div class="wave" style="height:22px;margin-top:6px"></div></div></div><p class="note">The row grows a waveform while it plays. Very direct, but the table jumps.</p></div>
+ <div class="var"><h3><i>3</i>Merged into the save bar</h3><div class="mock"><div class="bar"><span class="btn" style="background:transparent;color:#fff">▶</span><div class="wave" style="filter:brightness(1.6)"></div><span class="btn" style="background:var(--pink);border-color:var(--pink);color:#fff">Write 23</span></div></div><p class="note">One bar for everything. Tight on narrow windows.</p></div>
+</div>
+<h3 style="margin:24px 0 8px;font-size:18px">Player: extra features</h3>
+<ul style="margin:0;padding-left:18px;max-width:80ch">
+<li><b>Jump buttons</b> by 16 or 32 beats at the track's BPM (instead of seconds), to land on phrases.</li>
+<li><b>Tap tempo</b> (T key) to check a doubtful BPM; shows the tapped value next to Rekordbox's.</li>
+<li><b>Auto-advance</b> to the next track, and "preview mode" that plays 30 s from the first drop of each track.</li>
+<li><b>Rate while listening</b>: 1–5 keys rate the playing track, P opens its playlist picker.</li>
+<li><b>Marker for heard tracks</b>: a small dot on rows you've already listened to this session.</li>
+<li><b>Volume</b> slider, remembered between visits.</li>
+</ul>
+</section>
+
+<section id="nav">
+<h2>Navigation</h2>
+<p class="lead">Today the top links are plain text with inline styles, and Setup sits beside the work tabs although it is rarely used.</p>
+<div class="vars">
+<div class="var"><span class="rec">Pick</span><h3><i>A</i>Segmented tabs + settings icon</h3>
+<div class="mock"><div class="row" style="justify-content:space-between"><b>DJ Tag Tools</b><div class="row" style="background:var(--card);border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px"><span class="btn" style="border:0">Import</span><span class="btn p" style="border:0">BPM &amp; Genres</span><span class="btn" style="border:0">Genres</span></div><span class="btn">⚙ Setup</span></div></div>
+<p class="note">Smallest change. Clear "you are here", Setup is out of the way. Badge counts (e.g. "BPM &amp; Genres · 12 unsaved") can sit on a tab.</p></div>
+<div class="var"><h3><i>B</i>Underlined tabs with page title</h3>
+<div class="mock"><div class="row" style="justify-content:space-between"><b>DJ Tag Tools</b><span class="mu sm">⚙ Setup</span></div><div class="tabs" style="margin-top:8px"><span>Import</span><span class="on">BPM &amp; Genres</span><span>Genres</span></div><p class="mu sm" style="margin:8px 0 0">Copy BPM, year and genres into your tags. Nothing is written until you press Write.</p></div>
+<p class="note">Classic and quiet. The one-line subtitle replaces the current page intro paragraph.</p></div>
+<div class="var"><h3><i>C</i>Sidebar</h3>
+<div class="mock side"><nav><span>⤓ Import</span><span class="on">♪ BPM &amp; Genres</span><span>▤ Genres</span><span style="margin-top:20px">⚙ Setup</span></nav><div class="card"><b>BPM &amp; Genres</b><p class="mu sm" style="margin:4px 0 0">More width for the table on wide screens, room for future tools.</p></div></div>
+<p class="note">Feels like a Mac app. Costs ~120px of table width, which matters with the Playlists column.</p></div>
+</div></section>
+
+<section id="flow">
+<h2>Workflow steps</h2>
+<p class="prob">Problem: the page is one long form. Source, six options, "Run (preview only)", then results appear below and the "Write changes" bar at the bottom. It's not obvious where you are or that preview is safe.</p>
+<div class="vars">
+<div class="var"><span class="rec">Pick</span><h3><i>A</i>Stepper header</h3>
+<div class="mock"><div class="steps"><div class="d"><b>✓</b>Source<br><span class="sm">House Promos · 100</span></div><i></i><div class="on"><b>2</b>Preview &amp; edit</div><i></i><div><b>3</b>Write</div></div></div>
+<p class="note">Always visible at the top. Done steps collapse to a summary line you can click to change. Makes "nothing written yet" obvious.</p></div>
+<div class="var"><h3><i>B</i>Collapsing setup card</h3>
+<div class="mock"><div class="card row" style="justify-content:space-between"><span><b>Music app</b> · House Promos · <span class="mu">BPM, Year, Genres</span></span><span class="btn">Change</span></div><div class="card" style="margin-top:8px;height:52px;display:grid;place-items:center" ><span class="mu sm">results table gets the whole screen</span></div></div>
+<p class="note">After Run, the source + options card shrinks to one line. No new concept, frees the screen for the table.</p></div>
+<div class="var"><h3><i>C</i>Two-pane: setup left, results right</h3>
+<div class="mock split"><div class="card sm"><b>Source</b><br>Music app ▾<br><b style="display:block;margin-top:6px">Look up</b>☑ BPM ☑ Year ☑ Genres<br><span class="btn p" style="display:inline-block;margin-top:6px">Preview</span></div><div class="card sm mu">results…</div></div>
+<p class="note">Good for tweaking options and re-running. Narrow screens stack it, so it's the most work.</p></div>
+</div></section>
+
+<section id="opts">
+<h2>Options</h2>
+<p class="prob">Problem: each checkbox has a paragraph of small grey help text in the label. Six options read like a manual.</p>
+<div class="vars">
+<div class="var"><span class="rec">Pick</span><h3><i>A</i>Toggle cards with one line each</h3>
+<div class="mock grid2">
+<div class="tog on"><span class="sw"></span><div><b>BPM</b> <span class="mu">ⓘ</span><br><span class="sm mu">From Rekordbox</span></div></div>
+<div class="tog on"><span class="sw"></span><div><b>Year</b> <span class="mu">ⓘ</span><br><span class="sm mu">MusicBrainz</span></div></div>
+<div class="tog on"><span class="sw"></span><div><b>Genres</b> <span class="mu">ⓘ</span><br><span class="sm mu">MusicBrainz + Wikipedia</span></div></div>
+<div class="tog"><span class="sw"></span><div><b>Cleanup</b> <span class="mu">ⓘ</span><br><span class="sm mu">Artist / title tidy</span></div></div>
+</div>
+<p class="note">The long text moves into the ⓘ popover. Sub-options ("also replace BPM tags") appear inside the card only when it's on.</p></div>
+<div class="var"><h3><i>B</i>Chip row</h3>
+<div class="mock"><span class="sm mu">Look up:</span><div class="row" style="margin-top:6px"><span class="chipsel on">✓ BPM</span><span class="chipsel on">✓ Year</span><span class="chipsel on">✓ Genres</span><span class="chipsel">Quality</span><span class="chipsel">Cleanup</span></div></div>
+<p class="note">Most compact, one line. Fits the stepper's collapsed summary well. Less room to explain.</p></div>
+<div class="var"><h3><i>C</i>Presets + advanced</h3>
+<div class="mock"><div class="row"><span class="chipsel on">New promos (all)</span><span class="chipsel">BPM only</span><span class="chipsel">Fix genres</span></div><p class="sm mu" style="margin:8px 0 0">▸ Customise options</p></div>
+<p class="note">Fastest for repeat use: one click for the usual job. Custom choices can be saved as a preset.</p></div>
+</div></section>
+
+<section id="tbl">
+<h2>Track table</h2>
+<p class="prob">Problem: nine columns, Playlists alone is 420px. To see what a track is missing you scan every cell; suggestions, chips and genre cards all compete.</p>
+<div class="vars">
+<div class="var"><span class="rec">Pick</span><h3><i>A</i>Compact row + progress ring</h3>
+<div class="mock scroll"><table><tr><th></th><th>Track</th><th>BPM</th><th>Year</th><th>Genres</th><th>Playlists</th></tr>
+<tr><td><div class="ring" style="background:conic-gradient(var(--ok) 75%,var(--line) 0)" title="3 of 4 done"></div></td><td class="trk"><b>Midnight Run</b><span>Kerri Chandler · ★★★★☆</span></td><td><span class="pill ok">124</span></td><td>2024</td><td><span class="pill ok">Deep House</span> <span class="pill wa dash">Garage?</span></td><td><span class="pill kp">Club · Deep</span> <span class="pill gr dash">+ Warmup</span></td></tr>
+<tr><td><div class="ring" style="background:conic-gradient(var(--wa) 25%,var(--line) 0)"></div></td><td class="trk"><b>Lose Control</b><span>Unknown Artist · ☆☆☆☆☆</span></td><td><span class="pill bad">?</span></td><td class="mu">–</td><td><span class="pill gr">+ add</span></td><td><span class="pill gr">+ add</span></td></tr></table></div>
+<p class="note">Rating moves under the title, Quality becomes an icon on the title. The ring (rating, BPM, genre, playlist) shows "done" at a glance and replaces the "hide complete" logic with a sortable status.</p></div>
+<div class="var"><h3><i>B</i>Expandable rows</h3>
+<div class="mock"><div class="card" style="padding:8px"><div class="row" style="justify-content:space-between"><span><b>Midnight Run</b> <span class="mu">Kerri Chandler</span></span><span class="row"><span class="pill ok">124</span><span class="pill ok">Deep House</span><span class="pill kp">2 playlists</span>▾</span></div></div>
+<div class="card" style="padding:8px;margin-top:6px;border-color:var(--ac)"><div class="row" style="justify-content:space-between"><span><b>Lose Control</b> <span class="mu">Unknown</span></span>▴</div><div class="grid2 sm" style="margin-top:8px"><div>Genres<br><span class="pill wa dash">House?</span> <span class="pill gr">Wikipedia</span></div><div>Playlists<br><span class="pill gr dash">+ Peak</span> <span class="pill gr dash">+ Warmup</span></div></div></div></div>
+<p class="note">Collapsed rows are one line, a summary of each field. Click to edit genres and playlists in roomy space. Great for scanning; one more click to edit.</p></div>
+<div class="var"><h3><i>C</i>List + detail panel</h3>
+<div class="mock split"><div class="card" style="padding:4px"><div class="li"><span class="sm"><b>Midnight Run</b></span><span class="dot" style="background:var(--ok)"></span></div><div class="li on"><span class="sm"><b>Lose Control</b></span><span class="dot" style="background:var(--wa)"></span></div><div class="li"><span class="sm"><b>Sundown</b></span><span class="dot" style="background:var(--bad)"></span></div></div>
+<div class="card sm"><b>Lose Control</b><div class="wave" style="height:22px;margin:6px 0"></div>BPM <span class="pill bad">missing</span><br>Genres <span class="pill wa dash">House?</span><br>Playlists <span class="pill gr dash">+ Peak</span></div></div>
+<p class="note">Like Mail or Music. Works perfectly with ↑/↓ keys and the player, which lives in the panel. Biggest rewrite.</p></div>
+</div></section>
+
+<section id="filters">
+<h2>Filters &amp; toolbar</h2>
+<p class="prob">Problem: search, Order, Added, Show, Hide complete, Download CSV and notes wrap across one row of nine controls.</p>
+<div class="vars">
+<div class="var"><span class="rec">Pick</span><h3><i>A</i>Search + one Filter button + quick tabs</h3>
+<div class="mock"><div class="row"><span class="btn" style="flex:1;color:var(--mu)">⌕ Search tracks</span><span class="btn">Filter · 2</span><span class="btn">Newest ▾</span><span class="btn">⋯</span></div><div class="row" style="margin-top:8px"><span class="chipsel on">All 100</span><span class="chipsel">To do 37</span><span class="chipsel">Missing BPM 8</span><span class="chipsel">No playlist 21</span></div></div>
+<p class="note">The quick tabs replace both the count chips and "Show". Added / Order go into the Filter menu, CSV into ⋯.</p></div>
+<div class="var"><h3><i>B</i>Filter chips you add</h3>
+<div class="mock"><div class="row"><span class="btn" style="flex:1;color:var(--mu)">⌕ Search</span></div><div class="row" style="margin-top:8px"><span class="pill kp">Added: last 7 days ✕</span><span class="pill kp">Missing: genre ✕</span><span class="pill gr dash">+ Filter</span></div></div>
+<p class="note">Only active filters take space. Very clear what's applied, like Notion or Linear.</p></div>
+</div></section>
+
+<section id="status">
+<h2>Colours &amp; legend</h2>
+<p class="prob">Problem: seven chip meanings (green solid, amber dashed, blue, purple, green dashed, amber italic, grey) are explained in one long legend line. Colour alone carries the meaning.</p>
+<div class="vars">
+<div class="var"><span class="rec">Pick</span><h3><i>A</i>Three meanings, icon + colour</h3>
+<div class="mock"><div class="row"><span class="pill ok">✓ Deep House</span><span class="pill wa dash">? Garage</span><span class="pill kp">● Tech House</span></div><p class="sm mu" style="margin:8px 0 0">✓ will be written · ? suggestion, click to accept · ● already in your tag. Source (MusicBrainz / Wikipedia / artist) shows on hover.</p></div>
+<p class="note">Fewer colours to learn; the icon works for colour-blind users and in dark mode.</p></div>
+<div class="var"><h3><i>B</i>Legend as a hover card</h3>
+<div class="mock"><div class="row"><span class="mu sm">What do the colours mean?</span><span class="btn">ⓘ</span></div><div class="card sm" style="margin-top:8px"><span class="pill ok">Deep House</span> sure, selected<br><span class="pill wa dash">Garage</span> maybe<br><span class="pill cu">My genre</span> typed by you</div></div>
+<p class="note">Keeps today's colours; removes the line of text from the page.</p></div>
+</div></section>
+
+<section id="apply">
+<h2>Save bar &amp; player</h2>
+<p class="lead">Today the apply text is replaced by flash messages for two seconds, and keyboard hints live only in the player.</p>
+<div class="vars">
+<div class="var"><span class="rec">Pick</span><h3><i>A</i>Dark bar with a change summary</h3>
+<div class="mock"><div class="bar"><span><b>23 changes</b> <span style="color:#cfe6f7">· 8 BPM · 12 genres · 3 years</span></span><span class="row"><label class="sm" style="color:#cfe6f7">☐ backup</label><span class="btn" style="background:transparent;color:#fff">Review</span><span class="btn" style="background:var(--pink);border-color:var(--pink);color:#fff">Write 23 changes</span></span></div><p class="sm mu" style="margin:8px 0 0">Toasts appear above the bar instead of replacing its text.</p></div>
+<p class="note">"Review" opens the list of what will change in place of the browser confirm() dialog.</p></div>
+<div class="var"><h3><i>B</i>Player docked at bottom with waveform</h3>
+<div class="mock"><div class="card row"><span class="btn">▶</span><span class="trk sm"><b>Midnight Run</b><span>124 BPM</span></span><div class="wave"></div><span class="sm mu"><span class="kbd">space</span> <span class="kbd">↑</span><span class="kbd">↓</span></span></div></div>
+<p class="note">Like Music's mini player: stays out of the table, merges with the save bar on narrow screens.</p></div>
+</div></section>
+
+<section id="look">
+<h2>Look &amp; feel, everywhere</h2>
+<div class="vars">
+<div class="var"><h3>Quick wins</h3><ul style="margin:0;padding-left:18px">
+<li>One shared CSS file for the 4 pages (now each has its own copy).</li>
+<li>Replace inline styles with classes; one button style (primary / secondary / danger).</li>
+<li>Larger titles, one subtitle line, more space between sections.</li>
+<li>Skeleton rows instead of "⏳ analysing…" text.</li>
+<li>Empty states with one action ("No tracks yet: pick a playlist").</li></ul></div>
+<div class="var"><h3>Easier to use</h3><ul style="margin:0;padding-left:18px">
+<li>Keyboard: ↑/↓ rows, 1–5 stars, G genre, P playlist, ⌘S write; a "?" sheet lists them.</li>
+<li>Real ARIA tabs and focusable stars.</li>
+<li>Undo toast after rating or playlist change (they write straight to Music).</li>
+<li>Remember last source, options and filters.</li></ul></div>
+<div class="var"><h3>Genres tab</h3>
+<div class="mock"><div class="row" style="justify-content:space-between"><span class="btn" style="flex:1;color:var(--mu)">⌕ Find genre</span><span class="btn">Merge selected</span></div>
+<div style="margin-top:8px;display:grid;gap:4px" class="sm"><div class="row"><span style="width:90px">House</span><div class="prog" style="flex:1"><i style="width:90%;background:var(--ac)"></i></div>412</div><div class="row"><span style="width:90px">Deep House</span><div class="prog" style="flex:1"><i style="width:55%;background:var(--ac)"></i></div>248</div><div class="row"><span style="width:90px">house</span><div class="prog" style="flex:1"><i style="width:4%;background:var(--wa)"></i></div><span class="pill wa">merge into House?</span></div></div></div>
+<p class="note">Bars show counts at a glance; likely duplicates get a one-click merge.</p></div>
+</div></section>
+
+<section id="order">
+<h2>Suggested order of work</h2>
+<ol class="prio">
+<li><div><b>Shared CSS, nav and buttons</b><br><span class="mu">Navigation A + quick wins. Low risk, every page benefits.</span></div><em>small</em></li>
+<li><div><b>Options as toggle cards, help into popovers</b><br><span class="mu">Options A. Biggest drop in reading.</span></div><em>small</em></li>
+<li><div><b>Stepper and collapsing setup</b><br><span class="mu">Workflow A (+B for the collapse).</span></div><em>medium</em></li>
+<li><div><b>Toolbar, quick tabs, simpler colours</b><br><span class="mu">Filters A + Colours A.</span></div><em>medium</em></li>
+<li><div><b>Table rework</b><br><span class="mu">Table A first; C later if you want a Music-style app.</span></div><em>large</em></li>
+</ol>
+</section>
+</main>
+<footer><div class="w">Mockups use the app's own colours and sample track names. Tell me the letters you prefer per section (e.g. "Nav A, Flow A, Options C, Table B") and I'll build them.</div></footer>
+</body></html>

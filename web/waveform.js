@@ -49,5 +49,5 @@ const Waveform = (() => {
     const mine = ++pf;
     chain = chain.then(async () => { for (const u of urls) { if (mine !== pf) return; await fetch(u).then(r => r.text()).catch(() => {}); } });
   }
-  return {init, load, clear, prefetch, update: draw};
+  return {init, load, clear, prefetch, update: draw, peaks: () => peaks};
 })();

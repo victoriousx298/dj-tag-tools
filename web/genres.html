@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DJ Tag Tools - Genres</title>
+<title>DJ Tag Tools · Genres Cleanup</title>
 <style>
   :root { --bg:#f6f6f4; --card:#fff; --fg:#1d1d1b; --muted:#6b6b66; --line:#e1e1dc; --accent:#2f5bea;
           --ok:#1d7a46; --okbg:#e3f4ea; --warn:#8a5a00; --warnbg:#fdf0d5; --bad:#b3261e; --badbg:#fbe4e2; --cust:#5b3fc4; --custbg:#ece7fb; --keep:#1c5fa8; --keepbg:#e1eefb; --gray:#5f6672; --graybg:#eceef1; }
@@ -96,7 +96,10 @@
   tr.flag td { background:color-mix(in srgb, var(--warn) 9%, transparent); } tr.flag td:first-child { box-shadow:inset 4px 0 0 var(--warn); }
   .flagb { display:inline-block; margin-left:6px; padding:0 7px; border-radius:6px; background:var(--warnbg); color:var(--warn); border:1px solid var(--warn); font-size:12px; font-style:normal; font-weight:600; }
   tr.playing td { background:var(--keepbg); }
+  .cbar { justify-content:flex-end; } .mergeb { font-size:12px; padding:2px 9px; border-radius:99px; border:1px dashed var(--warn, #8a5a00); color:var(--warn, #8a5a00); background:transparent; cursor:pointer; }
 </style>
+<link rel="stylesheet" href="/ui.css">
+<script src="/ui.js"></script>
 <style>
   table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
   td.n { text-align:right; font-variant-numeric:tabular-nums; } tr.chg td { background:var(--warnbg); } tr.del td { background:var(--badbg); }
@@ -112,8 +115,8 @@
 </head>
 <body>
 <main>
-  <nav style="display:flex;gap:6px;margin-bottom:18px"><a href="/" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Import</a><a href="/bpm" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">BPM &amp; Genres</a><a href="/genres" style="padding:7px 14px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none">Genres</a><a href="/setup" style="margin-left:auto;padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Setup</a></nav>
-  <h1>Genre cleanup</h1>
+  <nav class="topnav" data-page="genres"></nav>
+  <h1>Genres Cleanup</h1>
   <p class="sub">Reads the comma-separated Genre field of your Music (iTunes) library, lists every single genre with its track count, and lets you rename, merge or remove them. Nothing is read until you press the button, and nothing is written until you apply.</p>
 
   <div class="card">
@@ -218,18 +221,19 @@ function visible() {
   return l.slice().sort(s === "az" ? (a, b) => a.name.localeCompare(b.name) : s === "rare" ? (a, b) => a.count - b.count || a.name.localeCompare(b.name) : (a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 function render() {
-  const only = $("onlySug").checked; let prev = null;
+  const only = $("onlySug").checked; let prev = null; const top = Math.max(1, ...genres.map(x => x.count));
   $("rows").replaceChildren(...visible().map(g => {
     const e = edits[g.name], inp = el("input", {type: "text", class: "to", placeholder: g.suggest ? "suggested: " + g.suggest : "keep"});
     inp.value = e.to; inp.oninput = () => { e.to = inp.value; e.byGroup = false; mark(); };
     GenreBox.attach(inp, {names});
     const del = el("input", {type: "checkbox"}); del.checked = e.del; del.onchange = () => { e.del = del.checked; mark(); };
     const spell = [];
-    if (g.suggest) spell.push(el("span", {class: "hint"}, `suggested: ${g.suggest} (${tracks(g.suggest_count)})`));
+    if (g.suggest) { const m = el("button", {type: "button", class: "mergeb", title: "Fill in this spelling"}, `merge into ${g.suggest}? (${tracks(g.suggest_count)})`);
+      m.onclick = () => { inp.value = g.suggest; inp.dispatchEvent(new Event("input")); }; spell.push(m); }
     const others = g.variants.filter(v => v.name !== g.suggest);
     if (others.length) spell.push(el("span", {class: "hint"}, (spell.length ? " · also written: " : "also written: ") + others.map(v => `${v.name} (${v.count})`).join(", ")));
     const tr = el("tr", {title: g.samples.join("\n"), class: only && g.group !== prev ? "gstart" : ""},
-      el("td", {}, g.name), el("td", {class: "n"}, String(g.count)),
+      el("td", {}, g.name), el("td", {class: "n"}, el("span", {class: "cbar" + (g.count <= 2 ? " low" : "")}, el("i", {style: `width:${Math.max(3, Math.round(80 * g.count / top))}px`}), String(g.count))),
       el("td", {}, g.official === true ? el("span", {class: "pill"}, "official") : g.official === false ? el("span", {class: "pill un"}, "own tag") : "", " ", ...spell),
       el("td", {}, inp), el("td", {}, del));
     prev = g.group; tr._g = g.name; return tr;

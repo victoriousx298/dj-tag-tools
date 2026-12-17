@@ -586,8 +586,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"error": str(e.code)})
             except Exception as e:
                 return self._json(500, {"error": f"{type(e).__name__}: {e}"})
-        if u.path in ("/leaveguard.js", "/genrebox.js", "/waveform.js"):
+        if u.path in ("/leaveguard.js", "/genrebox.js", "/waveform.js", "/ui.js"):
             return self._send(200, (ROOT / "web" / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
+        if u.path == "/ui.css":
+            return self._send(200, (ROOT / "web" / "ui.css").read_bytes(), "text/css; charset=utf-8")
         if u.path == "/api/genretool/names":  # genres used in the Music library (for the genre dropdowns); read once, then cached
             try:
                 if "names" not in MUSIC_CACHE or parse_qs(u.query).get("refresh"):

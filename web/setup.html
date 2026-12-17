@@ -26,9 +26,12 @@
   ol { margin:6px 0 0; padding-left:22px; } li { margin-bottom:6px; }
   code { background:var(--line); padding:1px 5px; border-radius:4px; font-size:13px; }
 </style>
+<link rel="stylesheet" href="/ui.css">
+<script src="/ui.js"></script>
 </head>
 <body>
 <main>
+  <nav class="topnav" data-page="setup"></nav>
   <h1>Welcome to DJ Tag Tools</h1>
   <p class="sub">Tidy up new tracks before they go into Rekordbox: convert WAV to MP3, fix artist / title tags and file names, fill in missing years, genres and BPM. Everything runs on your computer, and you always see a preview before any file is touched.</p>
 
@@ -36,7 +39,7 @@
     <h2>How it works</h2>
     <ol>
       <li><b>Import</b> (home page): pick a folder with new WAV / MP3 files, check the preview table (edit any cell you like), press <i>Apply</i>. Changed MP3s are backed up first.</li>
-      <li><b>BPM &amp; Genres</b>: pick a Rekordbox playlist (or upload an iTunes / Rekordbox playlist TXT), tick what you want (BPM, year, genres, tag cleanup), preview, then <i>Write changes</i>.</li>
+      <li><b>Track Editor</b>: pick a Rekordbox playlist (or upload an iTunes / Rekordbox playlist TXT), tick what you want (BPM, year, genres, tag cleanup), preview, then <i>Write changes</i>.</li>
       <li>Backups live in the <code>backups/</code> folder next to the tool and are deleted automatically after 30 days.</li>
       <li>You can come back to this page any time via the <i>Setup</i> link at the top.</li>
     </ol>

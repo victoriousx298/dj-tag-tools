@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DJ Tag Tools</title>
+<title>DJ Tag Tools · Track Editor</title>
 <style>
   :root { --bg:#f6f6f4; --card:#fff; --fg:#1d1d1b; --muted:#6b6b66; --line:#e1e1dc; --accent:#2f5bea;
           --ok:#1d7a46; --okbg:#e3f4ea; --warn:#8a5a00; --warnbg:#fdf0d5; --bad:#b3261e; --badbg:#fbe4e2; --cust:#5b3fc4; --custbg:#ece7fb; --keep:#1c5fa8; --keepbg:#e1eefb; --gray:#5f6672; --graybg:#eceef1; }
@@ -23,9 +23,6 @@
   .drop.over { border-color:var(--accent); color:var(--fg); } .drop b { color:var(--fg); }
   select, input[type=search], input[type=text] { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); }
   select { min-width:340px; max-width:100%; }
-  .opts { display:grid; gap:10px; margin-top:16px; }
-  label.opt { display:flex; gap:10px; align-items:flex-start; cursor:pointer; }
-  label.opt small { display:block; color:var(--muted); } .sub-opt { margin-left:28px; }
   button { font:inherit; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); padding:9px 16px; cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
   button:disabled { opacity:.45; cursor:not-allowed; }
@@ -38,6 +35,8 @@
   th { text-align:left; font-weight:600; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; border-bottom:1px solid var(--line); padding:6px 8px; }
   td { padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
   td.n { color:var(--muted); width:34px; }
+  .track .q, .track .rt { margin-left:8px; } .track .q .tg { font-size:11px; padding:0 6px; font-weight:500; } .track .rt .stars { font-size:14px; }
+  .tg.qmid { background:var(--warnbg); color:var(--warn); border-color:var(--warn); }
   .track b { display:block; } .track span, .muted { color:var(--muted); font-size:13px; }
   .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; margin:2px 4px 2px 0; }
   .ok { background:var(--okbg); color:var(--ok); } .failed { background:var(--badbg); color:var(--bad); }
@@ -46,14 +45,16 @@
   .cards { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .gc { border:1.5px solid var(--line); border-radius:8px; padding:3px 9px; font-size:13px; cursor:pointer; user-select:none; background:var(--card); color:var(--fg); }
   .gc small { opacity:.7; margin-left:4px; }
+  /* three meanings: ↓ green = will be written · ? amber dashed = suggestion · ● blue = already in your tag. Change --wi to swap the write icon. */
+  :root { --wi:"↓ "; }
   .gc.high { border-color:var(--ok); } .gc.high.on { background:var(--okbg); color:var(--ok); }
-  .gc.medium { border-color:var(--warn); border-style:dashed; } .gc.medium.on { background:var(--warnbg); color:var(--warn); border-style:solid; }
-  .gc.wsong { border-color:var(--ok); border-style:dashed; } .gc.wsong.on { background:var(--okbg); color:var(--ok); border-style:solid; }   /* legend: “confirmed” green, dashed */
-  .gc.wart { border-color:var(--warn); border-style:dashed; font-style:italic; } .gc.wart.on { background:var(--warnbg); color:var(--warn); border-style:solid; }   /* legend: amber dashed = lower confidence */
+  .gc.medium { border-color:var(--warn); border-style:dashed; } .gc.medium.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }
+  .gc.wsong { border-color:var(--warn); border-style:dashed; } .gc.wsong.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }   /* legend: “confirmed” green, dashed */
+  .gc.wart { border-color:var(--warn); border-style:dashed; font-style:italic; } .gc.wart.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }   /* legend: amber dashed = lower confidence */
   button.wiki { padding:2px 9px; font-size:12px; } .wikiline { font-size:12px; margin-top:3px; }
-  .gc.custom { border-color:var(--cust); } .gc.custom.on { background:var(--custbg); color:var(--cust); }
+  .gc.custom { border-color:var(--ok); } .gc.custom.on { background:var(--okbg); color:var(--ok); }
   .gc:not(.on) { opacity:.6; } .gc.locked { cursor:default; }
-  .gc.on::before { content:"✓ "; }
+  .gc.on::before { content:var(--wi); } .gc:not(.on):not(.locked)::before { content:"? "; }
   .chip .gx { margin-left:5px; font-weight:bold; opacity:.6; cursor:pointer; } .chip .gx:hover { opacity:1; }
   .chip.g { display:inline-flex; align-items:center; } .chip .pn { overflow:hidden; text-overflow:ellipsis; }
   .gc .gx { margin-left:6px; padding:0 3px; border-radius:4px; font-weight:bold; opacity:.7; } .gc .gx:hover { opacity:1; background:rgba(128,128,128,.3); }
@@ -61,6 +62,8 @@
   .addg { width:130px; padding:3px 8px; font-size:13px; }
   .legend { color:var(--muted); font-size:12.5px; margin:0 0 10px; }
   .diff { font-size:13px; margin:2px 0; } .diff del { color:var(--bad); } .diff ins { color:var(--ok); text-decoration:none; }
+  #review { border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--fg); max-width:640px; width:92vw; padding:20px 22px; }
+  #review::backdrop { background:#0006; } #review h2 { margin:0 0 6px; font-size:18px; } #reviewList { max-height:50vh; overflow:auto; } #reviewList td { padding:5px 4px; border-bottom:1px solid var(--line); }
   .apply { position:sticky; bottom:12px; display:flex; gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap;
            background:var(--card); border:1px solid var(--accent); border-radius:12px; padding:12px 16px; box-shadow:0 6px 24px rgba(0,0,0,.15); }
   .err { background:var(--badbg); color:var(--bad); border-radius:8px; padding:10px 12px; margin-top:12px; white-space:pre-wrap; }
@@ -88,11 +91,11 @@
   .chip.g.smart { background:var(--keepbg); color:var(--muted); font-style:italic; }
   .work { animation:pulse 1.1s ease-in-out infinite; } @keyframes pulse { 50% { opacity:.35; } }
   .tg { display:inline-block; padding:1px 8px; border-radius:6px; font-size:13px; margin:1px 4px 1px 0; border:1.5px solid transparent; }
-  .tg.kept { background:var(--graybg); color:var(--gray); border-color:var(--gray); }
-  .tg.new { background:var(--keepbg); color:var(--keep); border-color:var(--keep); }
+  .tg.kept { background:var(--keepbg); color:var(--keep); border-color:var(--keep); } .tg.kept::before { content:"● "; }
+  .tg.new { background:var(--okbg); color:var(--ok); border-color:var(--ok); } .tg.new::before, .tg.replaced::before { content:var(--wi); }
   .tg.na { background:#fff; color:#555; border-color:#ccc; }
   .tg.good { background:var(--okbg); color:var(--ok); border-color:var(--ok); }
-  .tg.replaced { background:var(--warnbg); color:var(--warn); border-color:var(--warn); }
+  .tg.replaced { background:var(--okbg); color:var(--ok); border-color:var(--ok); }
   .tg.bad { background:var(--badbg); color:var(--bad); border-color:var(--bad); }
   .tg.old { color:var(--muted); text-decoration:line-through; border-color:var(--line); }
   .tg.old.cleared { color:var(--warn); border:1.5px dashed var(--warn); background:transparent; }
@@ -101,35 +104,47 @@
   .pen { border:0; background:transparent; cursor:pointer; color:var(--muted); font-size:13px; padding:0 3px; }
   .pen:hover { color:var(--fg); }
   .editin { width:70px; padding:1px 6px; font-size:13px; }
-  .gc.kept { border-color:var(--gray); } .gc.kept.on { background:var(--graybg); color:var(--gray); }
+  .gc.kept { border-color:var(--keep); } .gc.kept.on { background:var(--keepbg); color:var(--keep); } .gc.kept.on::before, .gc.locked::before { content:"● "; }
   .tg.mb { background:transparent; color:var(--muted); border:1.5px dashed var(--line); }
   .tg.mb.same { color:var(--ok); border-color:var(--ok); }
-  .tg.mb.diff { color:var(--warn); border-color:var(--warn); }
+  .tg.mb.diff { color:var(--warn); border-color:var(--warn); } .tg.mb.diff::before { content:"? "; }
   .tag-label { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-right:4px; }
   .mbrow { margin-top:3px; }
   td.fit, th.fit { white-space:nowrap; width:1px; }   /* shrink to the content; the leftover width goes to Track */ .dur { font-weight:400; color:var(--muted); margin-left:2px; white-space:nowrap; } .dur.tg { color:inherit; }   /* BPM and Year: just wide enough for checkbox + chips on one line */
   /* audio player */
-  .player { position:sticky; top:0; z-index:5; display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:var(--card);
-            border:1px solid var(--line); border-radius:12px; padding:8px 12px; margin-bottom:12px; box-shadow:0 4px 16px rgba(0,0,0,.1); }
-  .player button { padding:5px 11px; }
-  .player .np { flex:1 1 160px; min-width:120px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
-  .player input[type=range] { flex:2 1 220px; min-width:140px; }
-  .player .time { font-variant-numeric:tabular-nums; font-size:12.5px; color:var(--muted); min-width:84px; text-align:right; }
-  .player .keys { flex-basis:100%; font-size:11.5px; color:var(--muted); }
+  .apply.dark { flex-direction:column; align-items:stretch; gap:8px; --accent:var(--sky); --line:#3d5f86; }
+  .apply .player { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .apply .player button { padding:4px 10px; font-size:13px; }
+  .apply .player button.pp { width:36px; height:36px; border-radius:50%; padding:0; background:#fff; color:var(--sea); border:0; font-size:15px; }
+  .apply .player .np { display:flex; flex-direction:column; flex:0 1 220px; min-width:110px; line-height:1.25; }
+  .apply .player .np b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+  .apply .player .np span { font-variant-numeric:tabular-nums; font-size:12px; color:#cfe6f7; }
+  .apply .player input#scrub, .apply .player canvas.wave { flex:3 1 220px; min-width:140px; }
+  .apply .player canvas.wave { height:38px !important; }
+  .apply .player .tgl.on { background:#ffffff26; border-color:var(--sky); color:var(--sky); }
+  .apply .player .tapv { font-size:12px; color:#cfe6f7; white-space:nowrap; } .apply .player .tapv button { margin-left:4px; padding:1px 7px; font-size:12px; }
+  .apply .player #vol { width:80px; flex:none; accent-color:var(--sky); }
+  .apply .player .keys { width:28px; height:28px; padding:0 !important; border-radius:50%; font-weight:600; }
+  .apply .savepart { display:flex; gap:14px; align-items:center; flex-wrap:wrap; border-top:1px solid #23466b; padding-top:8px; }
+  .apply .savepart .sumtxt { flex:1; }
+  tr.heard td.n::before { content:"•"; color:var(--accent); margin-right:3px; }
   button.play { padding:0 7px; font-size:12px; line-height:22px; margin-right:6px; border-radius:50%; }
   button.play.on { background:var(--accent); color:#fff; border-color:var(--accent); }
   tr.flag td { background:color-mix(in srgb, var(--warn) 9%, transparent); } tr.flag td:first-child { box-shadow:inset 4px 0 0 var(--warn); }
   .flagb { display:inline-block; margin-left:6px; padding:0 7px; border-radius:6px; background:var(--warnbg); color:var(--warn); border:1px solid var(--warn); font-size:12px; font-style:normal; font-weight:600; }
   tr.playing td { background:var(--keepbg); }
 </style>
+<link rel="stylesheet" href="/ui.css">
+<script src="/ui.js"></script>
 </head>
 <body>
 <main>
-  <nav style="display:flex;gap:6px;margin-bottom:18px"><a href="/" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Import</a><a href="/bpm" style="padding:7px 14px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none">BPM &amp; Genres</a><a href="/genres" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Genres</a><a href="/setup" style="margin-left:auto;padding:7px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none">Setup</a></nav>
-  <h1>DJ Tag Tools</h1>
-  <p class="sub">Copy Rekordbox BPM, years and MusicBrainz genres into your MP3 tags. You always see a preview first; nothing changes until you press “Write changes”.</p>
+  <nav class="topnav" data-page="bpm"></nav>
+  <h1>Track Editor</h1>
+  <p class="sub">Copy BPM, years and genres into your MP3 tags, rate tracks and sort them into playlists. You always see a preview first; nothing is written until you press “Write”.</p>
 
-  <div class="card">
+  <div class="card" id="setupCard">
+    <div class="setupsum"><span class="what" id="setupWhat"></span><button type="button" id="setupChange">Change</button></div>
     <div class="tabs"><div class="tab on" id="tabFile">iTunes playlist file</div><div class="tab" id="tabMusic">Music app (iTunes)</div><div class="tab" id="tabRb">Rekordbox playlist</div></div>
     <div id="paneFile">
       <div class="drop" id="drop"><b id="fileLabel">Drop an iTunes playlist (.txt) here</b><br>or click to choose a file</div>
@@ -140,69 +155,86 @@
       <select id="mSelect"><option value="">Loading playlists…</option></select>
       <button id="mReload">Refresh</button>
       <span class="muted" id="mCount"></span>
-      <p class="muted" style="margin:8px 0 0">Read straight from the Music app (read-only). Pick a playlist (or the whole library) and run: the 100 most recently added tracks are read and analysed, and a button below the table loads 100 more. Sorting and filtering (added in the last x days, missing BPM, genre or playlist) are above the table. The first time, macOS asks whether this tool may control Music. Tracks without a file on this Mac are skipped.</p>
+      <button type="button" class="help" data-help-for="mHelp" aria-label="About the Music app source">i</button>
+      <p class="hidden" id="mHelp">Read straight from the Music app (read-only). Pick a playlist (or the whole library) and run: the 100 most recently added tracks are read and analysed, and a button below the table loads 100 more. Sorting and filtering (added in the last x days, missing BPM, genre or playlist) are above the table. The first time, macOS asks whether this tool may control Music. Tracks without a file on this Mac are skipped.</p>
     </div>
     <div id="paneRb" class="hidden">
       <select id="rbSelect"><option value="">Loading playlists…</option></select>
       <button id="rbReload">Refresh</button>
-      <p class="muted" style="margin:8px 0 0">Read straight from your Rekordbox database (from a temporary copy; Rekordbox can stay open). Smart playlists and folders are not listed.</p>
+      <button type="button" class="help" data-help-for="rbHelp" aria-label="About the Rekordbox source">i</button>
+      <p class="hidden" id="rbHelp">Read straight from your Rekordbox database (from a temporary copy; Rekordbox can stay open). Smart playlists and folders are not listed.</p>
     </div>
 
-    <div class="opts">
-      <label class="opt"><input type="checkbox" id="optBpm" checked>
-        <span>BPM from Rekordbox <small>Analysed BPM, rounded to 1 decimal, matched by exact file path.</small></span></label>
-      <label class="opt sub-opt"><input type="checkbox" id="optOverwrite"><span>Also replace BPM tags that already have a value</span></label>
-      <label class="opt"><input type="checkbox" id="optYear" checked>
-        <span>Year <small>Fills empty years, replaces or clears 1970 (cleared if MusicBrainz has no year). Other years only change if you edit them (✎). Source: always MusicBrainz (earliest release of the exact recording), never Rekordbox.</small></span></label>
-      <label class="opt"><input type="checkbox" id="optGenre" checked>
-        <span>Genres from MusicBrainz <small>Fills empty genre tags; existing ones can be edited in the table. High-confidence genres are pre-selected; if there are none, the best medium one is. Other medium ones are offered for you to click. About 2–3 seconds per track.</small></span></label>
-      <label class="opt"><input type="checkbox" id="optQuality">
-        <span>Audio quality analysis <small>Measures each track's frequency cutoff in the background (read-only, like a Spek spectrogram). Turn off to skip the Quality column.</small></span></label>
-      <label class="opt"><input type="checkbox" id="optCleanup">
-        <span>Tag cleanup (optional) <small>Removes download junk such as “SpotiDownloader.com - ” from artist/title/album (bitrate info like “(128kbps)” is left alone), tidies spaces, and fills a missing artist/title from an “Artist - Title” file name. Every change is shown and can be unticked.</small></span></label>
+    <h2 class="opth">Look up</h2>
+    <div class="toggles">
+      <div class="tgroup">
+      <label class="tcard"><input type="checkbox" id="optBpm" checked><span class="sw"></span>
+        <span class="tx"><b>BPM<button type="button" class="help" data-help="Analysed BPM, rounded to 1 decimal, matched by exact file path." aria-label="About BPM">i</button></b><span class="one">From Rekordbox</span></span></label>
+        <label class="subopt"><input type="checkbox" id="optOverwrite"> Also replace BPM tags that already have a value</label>
+      </div>
+      <label class="tcard"><input type="checkbox" id="optYear" checked><span class="sw"></span>
+        <span class="tx"><b>Year<button type="button" class="help" data-help="Fills empty years, replaces or clears 1970 (cleared if MusicBrainz has no year). Other years only change if you edit them (✎). Source: always MusicBrainz (earliest release of the exact recording), never Rekordbox." aria-label="About Year">i</button></b><span class="one">From MusicBrainz</span></span></label>
+      <label class="tcard"><input type="checkbox" id="optGenre" checked><span class="sw"></span>
+        <span class="tx"><b>Genres<button type="button" class="help" data-help="Fills empty genre tags; existing ones can be edited in the table. High-confidence genres are pre-selected; if there are none, the best medium one is. Other medium ones are offered for you to click. About 2–3 seconds per track." aria-label="About Genres">i</button></b><span class="one">MusicBrainz, Wikipedia on request</span></span></label>
+      <label class="tcard"><input type="checkbox" id="optQuality"><span class="sw"></span>
+        <span class="tx"><b>Audio quality<button type="button" class="help" data-help="Measures each track's frequency cutoff in the background (read-only, like a Spek spectrogram). Turn off to skip the Quality column." aria-label="About Audio quality">i</button></b><span class="one">Frequency cutoff, read-only</span></span></label>
+      <label class="tcard"><input type="checkbox" id="optCleanup"><span class="sw"></span>
+        <span class="tx"><b>Tag cleanup<button type="button" class="help" data-help="Removes download junk such as “SpotiDownloader.com - ” from artist/title/album (bitrate info like “(128kbps)” is left alone), tidies spaces, and fills a missing artist/title from an “Artist - Title” file name. Every change is shown and can be unticked." aria-label="About Tag cleanup">i</button></b><span class="one">Tidy artist / title</span></span></label>
     </div>
     <div class="note hidden" id="cfgNote" style="margin-top:14px"></div>
-    <p style="margin:16px 0 0"><button class="primary" id="run" disabled>Run (preview only)</button></p>
+    <p style="margin:16px 0 0"><button class="primary" id="run" disabled>Preview</button> <span class="muted">Nothing is written yet.</span></p>
     <div id="progress" class="hidden"><div class="bar"><div id="barFill"></div></div><span class="muted" id="progressText"></span></div>
     <div class="err hidden" id="error"></div>
   </div>
 
   <div id="results" class="hidden">
-    <div class="player" id="player">
-      <button id="pPrev" title="Previous track (P)">⏮</button>
-      <button id="pBack" title="Back 30 s (←), 5 s with Shift">−30s</button>
-      <button id="pPlay" class="primary" title="Play / pause (Space)">▶</button>
-      <button id="pFwd" title="Forward 30 s (→), 5 s with Shift">+30s</button>
-      <button id="pNext" title="Next track (N)">⏭</button>
-      <span class="np" id="npTitle">Press ▶ on a track to preview it</span>
-      <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Seek">
-      <span class="time" id="npTime">0:00 / 0:00</span>
-      <span class="keys">Keys: Space play/pause · ←/→ ±30 s (Shift ±5 s) · N next · P previous · 0–9 jump to 0–90 %</span>
-      <audio id="audio" preload="metadata"></audio>
-    </div>
     <div class="card">
-      <div class="chips" id="chips"></div>
-      <p class="legend" id="legend"></p>
+      <div class="chips hidden" id="chips"></div>
       <div class="tools">
-        <input type="search" id="search" placeholder="Filter by artist, title or genre">
-        <label class="muted">Order <select id="sortBy">
-          <option value="added">Date added (newest first)</option><option value="title">Track name</option><option value="artist">Artist name</option><option value="bpm">BPM</option></select></label>
-        <label class="muted">Added <select id="fAdded">
-          <option value="0">any time</option><option value="24">in the last 24 hours</option><option value="168">in the last 7 days</option>
-          <option value="720">in the last 30 days</option><option value="2160">in the last 90 days</option></select></label>
-        <label class="muted">Show <select id="fShow">
-          <option value="">all tracks</option><option value="bpm">missing BPM</option><option value="genre">missing genre</option>
-          <option value="playlist">missing playlist</option><option value="rating">missing rating</option></select></label>
-        <label id="hideDoneL" class="hidden" title="Hide tracks that have a rating of at least 1 star, a BPM, at least 1 genre and at least 1 playlist"><input type="checkbox" id="hideDone"> Hide complete tracks</label>
-        <button id="csv">Download CSV</button>
+        <input type="search" id="search" placeholder="Search artist, title or genre" style="flex:1;min-width:200px;width:auto">
+        <select id="sortBy" aria-label="Order" title="Order" style="min-width:0">
+          <option value="added">Newest first</option><option value="title">Track name</option><option value="artist">Artist name</option><option value="bpm">BPM</option></select>
+        <span class="menuwrap"><button type="button" id="filterBtn" aria-haspopup="true">Filter</button>
+          <div class="menu" id="filterMenu">
+            <label for="fAdded">Added</label><select id="fAdded">
+              <option value="0">any time</option><option value="24">in the last 24 hours</option><option value="168">in the last 7 days</option>
+              <option value="720">in the last 30 days</option><option value="2160">in the last 90 days</option></select>
+            <label id="hideDoneL" class="hidden" title="Hide tracks that have a rating of at least 1 star, a BPM, at least 1 genre and at least 1 playlist" style="color:var(--fg);margin-top:10px"><input type="checkbox" id="hideDone"> Hide complete tracks</label>
+          </div></span>
+        <span class="menuwrap"><button type="button" id="moreBtnMenu" aria-haspopup="true" aria-label="More">⋯</button>
+          <div class="menu" id="moreMenu"><button type="button" class="mi" id="csv">Download CSV</button><button type="button" class="mi" id="kbdBtn">Keyboard shortcuts</button></div></span>
         <span class="muted" id="qNote"></span> <span class="muted" id="cacheNote"></span>
       </div>
-      <table><thead><tr><th>#</th><th>Track</th><th data-col="quality" title="Frequency cutoff of the audio, like read from a Spek spectrogram. Low = poor-quality source.">Quality</th><th data-col="rating" class="fit" title="Your star rating in the Music app. Click a star (left half = half star); click the same star again to clear.">Rating</th><th data-col="plist" style="min-width:420px">Playlists<span class="muted" id="sugState" style="font-weight:400;text-transform:none;letter-spacing:0"></span></th><th data-col="bpm" class="fit">BPM</th><th data-col="year">Year</th><th data-col="genre">Genres</th><th data-col="cleanup">Cleanup</th></tr></thead><tbody id="rows"></tbody></table>
+      <select id="fShow" class="hidden"><option value="">all</option><option value="todo">to do</option><option value="bpm">missing BPM</option><option value="genre">missing genre</option>
+        <option value="playlist">missing playlist</option><option value="rating">missing rating</option></select>
+      <div class="qtabs" id="qtabs" role="tablist" aria-label="Show"></div>
+      <p class="legend" id="legend"></p><div class="hidden" id="legendMore"></div>
+      <table><thead><tr><th>#</th><th title="Title · length · audio quality (frequency cutoff), then artist and your star rating in the Music app (click a star; left half = half star; click the same star again to clear)">Track</th><th data-col="plist" style="min-width:420px">Playlists<span class="muted" id="sugState" style="font-weight:400;text-transform:none;letter-spacing:0"></span></th><th data-col="bpm" class="fit">BPM</th><th data-col="year">Year</th><th data-col="genre">Genres</th><th data-col="cleanup">Cleanup</th></tr></thead><tbody id="rows"></tbody></table>
     </div>
     <div id="moreBar" class="hidden" style="margin:10px 0 70px">
       <span class="muted" id="moreText" style="margin-right:12px"></span><button id="moreBtn">Load 100 more</button>
     </div>
-    <div class="apply" id="applyBar"><span id="applyText"></span><label class="bk" title="Copy every changed MP3 into the backups folder before it is written. Off by default."><input type="checkbox" id="bk"> add backup</label><button class="primary" id="apply">Write changes</button></div>
+    <div class="apply dark" id="applyBar">
+      <div class="player" id="player">
+        <button id="pPrev" title="Previous track (P)" aria-label="Previous track">⏮</button>
+        <button id="pBack" title="Back 16 beats (←), 4 beats with Shift" aria-label="Back">«</button>
+        <button id="pPlay" class="pp" title="Play / pause (Space)" aria-label="Play or pause">▶</button>
+        <button id="pFwd" title="Forward 16 beats (→), 4 beats with Shift" aria-label="Forward">»</button>
+        <button id="pNext" title="Next track (N)" aria-label="Next track">⏭</button>
+        <span class="np"><b id="npTitle">Press ▶ on a track</b><span id="npTime">0:00 / 0:00</span></span>
+        <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Seek">
+        <button id="pTap" class="tap" title="Tap tempo (T): tap along with the beat to check the BPM">Tap</button>
+        <span class="tapv" id="tapVal" aria-live="polite"></span>
+        <button id="pAuto" class="tgl on" aria-pressed="true" title="Play the next track when this one ends (A)">Auto</button>
+        <button id="pDrops" class="tgl" aria-pressed="false" title="Drop preview (D): start each track at its first drop, play 30 s, then go to the next">Drops</button>
+        <input type="range" id="vol" min="0" max="100" value="100" aria-label="Volume" title="Volume">
+        <button type="button" class="keys" id="pKeys" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+        <audio id="audio" preload="metadata"></audio>
+      </div>
+      <div class="savepart"><span id="applyText" class="sumtxt"></span><label class="bk" title="Copy every changed MP3 into the backups folder before it is written. Off by default."><input type="checkbox" id="bk"> add backup</label><button class="go" id="apply">Write changes</button></div>
+    </div>
+    <dialog id="review"><h2>Write these changes?</h2><p class="muted" id="reviewSum"></p><div id="reviewList"></div>
+      <p style="display:flex;gap:8px;justify-content:flex-end;margin:14px 0 0"><button type="button" id="reviewCancel">Cancel</button><button type="button" class="primary" id="reviewGo">Write</button></p></dialog>
   </div>
 </main>
 <script src="/leaveguard.js"></script>
@@ -218,7 +250,7 @@ let S = {bpm: new Set(), year: new Set(), cleanup: {}, cards: {}, bpmSet: {}, ye
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) { if (k === "class") e.className = v; else if (k === "title") e.title = v; else e[k] = v; }
+  for (const [k, v] of Object.entries(props)) { if (k === "class") e.className = v; else if (k === "title") e.title = v; else if (k === "role" || k.includes("-")) e.setAttribute(k, v); else e[k] = v; }
   for (const k of kids) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
   return e;
 }
@@ -312,6 +344,20 @@ const libGenres = () => libCache || (libCache = fetch("/api/genretool/names").th
 
 /* ---- run preview ---- */
 function showError(msg) { $("error").textContent = msg; $("error").classList.toggle("hidden", !msg); }
+// after a preview the source + options card shrinks to one summary line; "Change" opens it again
+function collapseSetup(on) {
+  const c = $("setupCard");
+  if (on) {
+    const where = source === "file" ? ["Playlist file", file ? file.name : ""]
+      : source === "music" ? ["Music app", ($("mSelect").selectedOptions[0] || {}).textContent || ""]
+      : ["Rekordbox", ($("rbSelect").selectedOptions[0] || {}).textContent || ""];
+    const opts = [["optBpm","BPM"],["optYear","Year"],["optGenre","Genres"],["optQuality","Quality"],["optCleanup","Cleanup"]]
+      .filter(([i]) => $(i).checked).map(([, t]) => t).join(" · ");
+    $("setupWhat").innerHTML = `<b>${UI.esc(where[0])}</b> ${UI.esc(where[1])} · <span>${UI.esc(opts)}</span>`;
+  }
+  c.classList.toggle("collapsed", on);
+}
+$("setupChange").onclick = () => collapseSetup(false);
 $("run").onclick = async () => {
   showError(""); $("results").classList.add("hidden"); data = null;
   S = {bpm: new Set(), year: new Set(), cleanup: {}, cards: {}, bpmSet: {}, yearSet: {}};
@@ -403,10 +449,11 @@ const onCount = idx => (S.cards[idx] || []).filter(c => c.on).length;
 /* ---- render ---- */
 function render() {
   $("results").classList.remove("hidden");
+  collapseSetup(true);
   const rows = data.rows, W = data.want, locked = data.state !== "ready", memTds = [];
   $("hideDoneL").classList.toggle("hidden", !W.rating);
   document.querySelectorAll("th[data-col]").forEach(th => th.classList.toggle("hidden", !(W[th.dataset.col] || (th.dataset.col === "year" && W.ytag))));
-  renderChips();
+  renderChips(); renderQtabs();
   const needle = $("search").value.trim().toLowerCase(), body = $("rows"); body.replaceChildren();
   visible = [];
   for (const r of sortedRows(rows)) {
@@ -415,7 +462,7 @@ function render() {
     const tr = buildRow(r, W, locked, memTds); visible.push(...(r.path ? [r.index] : []));
     body.append(tr);
   }
-  if (!body.children.length) body.append(el("tr", {}, el("td", {colSpan: 10, class: "muted"}, "Nothing to show with these filters.")));
+  if (!body.children.length) body.append(el("tr", {}, el("td", {colSpan: 10, class: "empty"}, el("b", {}, "Nothing to show"), "No track matches these filters. Pick “All” above or clear the search.")));
   markPlaying();
   updateApply();
   updateQuality();
@@ -441,8 +488,26 @@ function passes(r, needle) {
     case "genre": return genreOf(r).trim() === "";
     case "playlist": return !!r.pid && !!r.inPl && !hasPlaylist(r);   // known once the playlists of the track have been read
     case "rating": return !!r.pid && !(r.rating >= 20);
+    case "todo": return !isComplete(r);
   }
   return true;
+}
+// quick tabs above the table (they set the hidden "Show" filter; counts follow the Added filter)
+function renderQtabs() {
+  const W = data.want, rows = data.rows.filter(r => { const h = +$("fAdded").value; return !h || (r.added && Date.parse(r.added) >= Date.now() - h * 3600e3); });
+  const tabs = [["", "All", rows.length]];
+  if (W.rating) tabs.push(["todo", "To do", rows.filter(r => !isComplete(r)).length]);
+  if (W.bpm || W.rating) tabs.push(["bpm", "Missing BPM", rows.filter(r => !bpmExists(r)).length]);
+  if (W.genre || W.rating) tabs.push(["genre", "No genre", rows.filter(r => genreOf(r).trim() === "").length]);
+  if (W.rating) tabs.push(["playlist", "No playlist", rows.filter(r => !!r.pid && !!r.inPl && !hasPlaylist(r)).length], ["rating", "No rating", rows.filter(r => !!r.pid && !(r.rating >= 20)).length]);
+  if (!tabs.some(t => t[0] === $("fShow").value)) $("fShow").value = "";
+  $("qtabs").replaceChildren(...tabs.map(([v, t, n]) => {
+    const b = el("button", {type: "button", role: "tab", "aria-selected": String(v === $("fShow").value), class: v === $("fShow").value ? "on" : ""}, t, el("span", {class: "n"}, n));
+    b.onclick = () => { $("fShow").value = v; render(); };
+    return b;
+  }));
+  const nf = (+$("fAdded").value ? 1 : 0) + ($("hideDone").checked ? 1 : 0);
+  $("filterBtn").textContent = nf ? `Filter · ${nf}` : "Filter";
 }
 function updateMore() {
   const d = data, bar = $("moreBar"); if (!d || d.src_total == null) return;
@@ -483,24 +548,26 @@ function renderChips() {
                           ["Only a medium genre", cnt(r => r.genre && r.genre.high && !r.genre.high.length && r.genre.medium.length && r.genre.editable && !r.genre.existing)]);
   if (W.cleanup) chips.push(["Tag fixes", cnt(r => r.cleanup && r.cleanup.changes.length)]);
   $("chips").replaceChildren(...chips.map(([k, v]) => el("span", {class: "chip"}, k + ": ", el("b", {}, v))));
-  $("legend").replaceChildren(...(W.genre || W.year || W.bpm ? [tg("kept", "existing tag stays"), tg("replaced", "existing tag replaced"), tg("new", "empty tag filled"),
-    tg("mb same", "confirmed by MusicBrainz / Rekordbox"), tg("na", "nothing found"), tg("mb diff", "source differs (shown only, never written)"), "✎ edit a tag, click an amber Rekordbox BPM to use it.  "] : []),
-    ...(W.genre ? ["Genre cards: ", el("span", {class: "gc locked"}, "your current tag (click to remove)"), " ", el("span", {class: "gc high on"}, "high confidence (pre-selected)"), " ",
-      el("span", {class: "gc medium"}, "medium (click to add)"), " ", el("span", {class: "gc custom on"}, "your own"), " ", el("span", {class: "gc wsong"}, "Wikipedia: this song"), " ", el("span", {class: "gc wart"}, "Wikipedia: the artist (lower confidence)"), ` Click any card to select or deselect it, up to ${data.max_genres} per track.`] : []));
-
+  $("legend").replaceChildren(...(W.genre || W.year || W.bpm ? [el("span", {class: "tg new"}, "will be written"), el("span", {class: "tg mb diff"}, "suggestion, click to take it"), el("span", {class: "tg kept"}, "already in your tag"),
+    "  ✎ edits a value. ", el("button", {type: "button", class: "help", "data-help-for": "legendMore", "aria-label": "More about the colours"}, "i")] : []));
+  $("legendMore").replaceChildren(
+    el("p", {}, "Tags: ", tg("kept", "stays"), tg("replaced", "replaces the old value"), tg("new", "fills an empty tag"), tg("mb same", "confirmed by MusicBrainz / Rekordbox"), tg("na", "nothing found"), tg("mb diff", "source differs (shown only, never written)"), " Click an amber Rekordbox BPM to use it."),
+    ...(W.genre ? [el("p", {}, "Genre cards: ", el("span", {class: "gc locked"}, "your current tag (click × to remove)"), " ", el("span", {class: "gc high on"}, "will be written"), " ",
+      el("span", {class: "gc medium"}, "suggestion (click to add)"), " ", el("span", {class: "gc wart"}, "from the artist's Wikipedia page (lower confidence)"), ` Up to ${data.max_genres} per track; drag to reorder.`)] : []));
 }
 function buildRow(r, W, locked, memTds) {
     const play = r.path ? el("button", {class: "play", title: "Preview this track"}, "▶") : null;
     if (play) { play.dataset.row = r.index; play.onclick = () => playRow(r.index); }
-    const tr = el("tr", {}, el("td", {class: "n"}, r.index), el("td", {class: "track"}, el("b", {}, play, r.title || "(untitled)", lenTag(r)), el("span", {}, r.artist || "")));
-    tr.dataset.row = r.index;
+    // compact track cell: title (+ length, quality), then artist · stars
+    const sub = el("span", {}, r.artist || "");
+    const tr = el("tr", {}, el("td", {class: "n"}, r.index), el("td", {class: "track"}, el("b", {}, play, r.title || "(untitled)", lenTag(r)), sub));
+    tr.dataset.row = r.index; if (heard.has(r.index)) tr.classList.add("heard");
     const fl = flagReasons(r.ext, r.seconds);   // length out of range or not an mp3
     if (fl.length) { tr.classList.add("flag"); tr.children[1].append(el("em", {class: "flagb", title: "Check this track: " + fl.join(", ")}, "⚠ " + fl.join(" · "))); }
     { const t1 = tr.children[1];
-      if (W.rating && r.pid) { const rt = el("td", {class: "fit"}); fillStars(rt, r); const pt = el("td", {class: "plcell"}); plCell(pt, r); memTds.push([pt, r]);
-        t1.after(rt); rt.after(pt); }
-      else if (W.rating) { const rt = el("td", {class: "fit"}, el("span", {class: "muted"}, "–")); t1.after(rt); rt.after(el("td", {class: "plcell"})); } }
-    if (W.quality) { const qtd = el("td", {class: "q"}); qtd.dataset.row = r.index; tr.children[1].after(qtd); fillQuality(qtd, r); }
+      if (W.rating && r.pid) { const rt = el("span", {class: "rt"}); fillStars(rt, r); sub.append(rt); const pt = el("td", {class: "plcell"}); plCell(pt, r); memTds.push([pt, r]); t1.after(pt); }
+      else if (W.rating) t1.after(el("td", {class: "plcell"}));
+      if (W.quality) { const q = el("span", {class: "q"}); q.dataset.row = r.index; t1.firstChild.append(q); fillQuality(q, r); } }
     const w = r.wait || {};   // live status: "waiting" / "working" while the analysis is still running
     if (W.bpm) tr.append(el("td", {class: "fit"}, r.bpm && !w.bpm ? bpmCell(r, locked) : pendCell(w.bpm)));
     if (!W.year && W.ytag) tr.append(el("td", {class: "fit", title: "Year in the file's tag (no lookup)"}, r.ytag ? r.ytag : el("span", {class: "muted"}, "–")));
@@ -515,14 +582,14 @@ function fillQuality(td, r) {
   td.replaceChildren();
   const q = r.quality;
   if (!r.path) return;
-  if (!q) { td.append(el("span", {class: "muted"}, data.q_running ? "…" : "–")); return; }
+  if (!q) { if (data.q_running) td.append(el("span", {class: "skel", title: "Measuring audio quality…"})); return; }
   if (q.error) { td.append(el("span", {class: "muted", title: q.error}, "n/a")); return; }
-  const cls = q.khz >= 20 ? "good" : q.khz >= 18 ? "replaced" : "bad";
+  const cls = q.khz >= 20 ? "good" : q.khz >= 18 ? "qmid" : "bad";
   td.append(tg(cls, q.label, "Audio content stops at about " + q.label + (cls === "bad" ? " — low-quality or transcoded" : "")));
 }
 function updateQuality() {
   const byRow = new Map(data.rows.map(r => [r.index, r]));
-  document.querySelectorAll("#rows td.q").forEach(td => fillQuality(td, byRow.get(+td.dataset.row)));
+  document.querySelectorAll("#rows .q[data-row]").forEach(td => fillQuality(td, byRow.get(+td.dataset.row)));
   $("qNote").textContent = data.q_running ? `Analysing audio quality… ${data.q_done}/${data.q_total}` : "";
 }
 
@@ -572,12 +639,14 @@ function fillStars(td, r) {
   }
   td.replaceChildren(box);
 }
-async function rate(td, r, stars) {
-  const next = r.rating === stars * 20 ? 0 : stars * 20;
+async function rate(td, r, stars, how = "") {   // how: "" toggles like a click, "set" sets exactly, "undo" sets exactly without another Undo
+  const undoing = how === "undo", prev = r.rating || 0, next = how ? stars * 20 : r.rating === stars * 20 ? 0 : stars * 20;
   try {
     const x = await fetch("/api/music/rating", {method: "POST", headers: {...H, "Content-Type": "application/json"}, body: JSON.stringify({track: r.pid, stars: next / 20})});
     const j = await x.json(); if (!x.ok) throw new Error(j.error);
-    r.rating = j.rating; fillStars(td, r); flash(`${r.artist ? r.artist + " – " : ""}${r.title}: ${r.rating ? r.rating / 20 + " ★" : "rating cleared"}`);
+    r.rating = j.rating; fillStars(td, r);
+    const msg = `${r.title}: ${r.rating ? r.rating / 20 + " ★ saved to Music" : "rating cleared"}`;
+    UI.toast(undoing ? "Rating restored" : msg, undoing ? {} : {undo: () => rate(td, r, prev / 20, "undo")});
   } catch (e) { showError("Could not set the rating: " + e.message); }
 }
 /* ---- Music playlists: folder tree, membership chips, add to several at once ---- */
@@ -645,13 +714,13 @@ function plCell(td, r) {
   }
   td.replaceChildren(chips, ...(ghosts.children.length ? [ghosts] : []), btn);
 }
-async function removeFrom(r, p, td) {
-  if (!confirm(`Remove “${r.title}” from the playlist “${p.name}”?\nThe track stays in your library and in your other playlists.`)) return;
+async function removeFrom(r, p, td, undoing) {
   try {
     const x = await fetch("/api/music/removefromplaylist", {method: "POST", headers: {...H, "Content-Type": "application/json"}, body: JSON.stringify({track: r.pid, playlist: p.id})});
     const j = await x.json(); if (!x.ok) throw new Error(j.error);
     r.inPl = (r.inPl || []).filter(id => id !== p.id); if (r.newPl) r.newPl.delete(p.id);
-    plCell(td, r); flash(`${r.title}: removed from “${p.name}”`);
+    plCell(td, r);
+    UI.toast(`${r.title}: removed from “${p.name}”`, undoing ? {} : {undo: () => addTo(r, p, td, true)});
     return true;
   } catch (e) { showError(`Could not remove from “${p.name}”: ${e.message}`); return false; }
 }
@@ -684,13 +753,14 @@ function pumpMembership() {
   }
 }
 /* add one track to one playlist (used by the picker and by the suggestion chips) */
-async function addTo(r, p, td) {
+async function addTo(r, p, td, undoing) {
   try {
     const x = await fetch("/api/music/addtoplaylist", {method: "POST", headers: {...H, "Content-Type": "application/json"}, body: JSON.stringify({track: r.pid, playlist: p.id})});
     const j = await x.json(); if (!x.ok) throw new Error(j.error);
     r.inPl = r.inPl || [];
     if (!r.inPl.includes(p.id)) { r.inPl.push(p.id); (r.newPl = r.newPl || new Set()).add(p.id); }
-    plCell(td, r); flash(`${r.title}: added to “${p.name}”`);
+    plCell(td, r);
+    UI.toast(`${r.title}: added to “${p.name}”`, undoing ? {} : {undo: () => removeFrom(r, p, td, true)});
     return {ok: true, status: j.status};
   } catch (e) { showError(`Could not add to “${p.name}”: ${e.message}`); return {ok: false}; }
 }
@@ -975,7 +1045,7 @@ function cleanupCell(r, locked) {
   return out;
 }
 
-let flashTimer; function flash(msg) { $("applyText").textContent = msg; clearTimeout(flashTimer); flashTimer = setTimeout(updateApply, 2200); }
+function flash(msg) { UI.toast(msg); }   // short notices appear as toasts above the save bar
 
 /* ---- apply bar ---- */
 function genreSelection() {
@@ -992,18 +1062,47 @@ function updateApply() {
   const nb = W.bpm ? S.bpm.size + Object.keys(S.bpmSet).length : 0, ny = W.year ? S.year.size + Object.keys(S.yearSet).length : 0, ng = W.genre ? Object.keys(genreSelection()).length : 0,
         nc = W.cleanup ? Object.values(S.cleanup).filter(s => s.size).length : 0;
   $("apply").disabled = st !== "ready" || !(nb + ny + ng + nc);
-  $("apply").textContent = st === "applying" ? "Writing…" : st === "done" ? "Done" : "Write changes";
-  const parts = [W.bpm && `${nb} BPM`, W.year && `${ny} year`, W.genre && `${ng} genre`, W.cleanup && `${nc} cleanup`].filter(Boolean);
+  const n = nb + ny + ng + nc;
+  $("apply").textContent = st === "applying" ? "Writing…" : st === "done" ? "Done" : n ? `Write ${n} change${n > 1 ? "s" : ""}` : "Write changes";
+  UI.badge("bpm", st === "ready" ? n : 0);
+  const parts = [nb && `${nb} BPM`, ny && `${ny} year${ny > 1 ? "s" : ""}`, ng && `${ng} genre${ng > 1 ? "s" : ""}`, nc && `${nc} cleanup`].filter(Boolean);
+  if (st === "ready" && n) {
+    $("applyText").replaceChildren(el("b", {}, `${n} change${n > 1 ? "s" : ""}`), el("span", {class: "muted"}, parts.join(" · ") + ($("bk").checked ? " · backed up first" : "")));
+    return;
+  }
   $("applyText").textContent = st === "done" ? (data.backup_dir ? `Finished. Backups of every changed file are in ${data.backup_dir}` : "Finished. No backup was made.")
     : (st === "applying" || st === "running") ? (st === "running" ? "Analysing… " : "") + data.message : (nb + ny + ng + nc) ? `Will write: ${parts.join(", ")} tag change(s).${$("bk").checked ? " Each file is backed up first." : " No backup (tick “add backup” to keep copies)."}` : "Nothing selected to write.";
 }
 ["search"].forEach(i => $(i).oninput = () => data && render());
 ["sortBy", "fAdded", "fShow"].forEach(i => $(i).onchange = () => data && render());
+// Filter and ⋯ menus
+[["filterBtn", "filterMenu"], ["moreBtnMenu", "moreMenu"]].forEach(([b, m]) => $(b).onclick = e => { e.stopPropagation(); document.querySelectorAll(".menu.open").forEach(x => x !== $(m) && x.classList.remove("open")); $(m).classList.toggle("open"); });
+document.addEventListener("click", e => { if (!e.target.closest(".menu")) document.querySelectorAll(".menu.open").forEach(x => x.classList.remove("open")); });
+$("kbdBtn").onclick = () => { $("moreMenu").classList.remove("open"); UI.openShortcuts(); };
 $("hideDone").oninput = () => { snapDone(); data && render(); };
 $("bk").onchange = () => data && updateApply();
 
+// review list in place of a browser confirm: which tracks get which change
+function review() {
+  const W = data.want, by = new Map(), add = (i, k) => { i = +i; (by.get(i) || by.set(i, new Set()).get(i)).add(k); };
+  if (W.bpm) { S.bpm.forEach(i => add(i, "BPM")); Object.keys(S.bpmSet).forEach(i => add(i, "BPM")); }
+  if (W.year) { S.year.forEach(i => add(i, "year")); Object.keys(S.yearSet).forEach(i => add(i, "year")); }
+  if (W.genre) Object.keys(genreSelection()).forEach(i => add(i, "genres"));
+  if (W.cleanup) Object.entries(S.cleanup).forEach(([i, v]) => v.size && add(i, "cleanup"));
+  const rows = new Map(data.rows.map(r => [r.index, r]));
+  $("reviewSum").textContent = `${by.size} file${by.size === 1 ? "" : "s"} will be changed. ` + ($("bk").checked ? "Every changed file is backed up first." : "No backup will be made (tick “add backup” to keep copies).");
+  $("reviewList").replaceChildren(el("table", {}, ...[...by].sort((a, b) => a[0] - b[0]).map(([i, ks]) => { const r = rows.get(i) || {};
+    return el("tr", {}, el("td", {}, el("b", {}, r.title || "(untitled)"), " ", el("span", {class: "muted"}, r.artist || "")), el("td", {}, ...[...ks].map(k => el("span", {class: "tg new"}, k)))); })));
+  return new Promise(res => {
+    const d = $("review"), done = v => { d.close(); res(v); };
+    $("reviewGo").onclick = () => done(true); $("reviewCancel").onclick = () => done(false); d.oncancel = () => res(false);
+    d.showModal();
+  });
+}
 async function doApply(wait) {
-  if (!confirm("Write the selected tags into your MP3 files?" + ($("bk").checked ? "\nEvery changed file is backed up first." : "\nNo backup will be made."))) return false;
+  if (!data) return false;
+  if (!wait && !(await review())) return false;
+  if (wait && !confirm("Write the selected tags into your MP3 files?" + ($("bk").checked ? "\nEvery changed file is backed up first." : "\nNo backup will be made."))) return false;
   const cleanup = {}; for (const [k, v] of Object.entries(S.cleanup)) if (v.size) cleanup[k] = [...v];
   const body = JSON.stringify({bpm: [...S.bpm], year: [...S.year], genre: genreSelection(), cleanup, bpm_set: S.bpmSet, year_set: S.yearSet, backup: $("bk").checked});
   const r = await fetch("/api/apply?id=" + job, {method: "POST", headers: {...H, "Content-Type": "application/json"}, body});
@@ -1029,6 +1128,7 @@ function playRow(i) {
   if (cur === i) { A.paused ? A.play().catch(() => {}) : A.pause(); return; }
   const r = data.rows.find(x => x.index === i); if (!r || !r.path) return;
   cur = i; A.src = `/api/audio?id=${job}&row=${i}`; A.play().catch(() => {});
+  dropAt = null; dropEnd = null; taps = []; showTap();
   Waveform.load(`/api/waveform?id=${job}&row=${i}`);
   { const list = playList(), k = list.indexOf(i), down = lastK !== null && k === lastK + 1; lastK = k;   // stepping down: next 3 ahead; a jump: only the next one
     Waveform.prefetch(list.slice(k + 1, k + (down ? 4 : 2)).map(n => `/api/waveform?id=${job}&row=${n}`)); }
@@ -1045,13 +1145,62 @@ function step(d) {
   let k = list.indexOf(cur); k = k < 0 ? (d > 0 ? 0 : list.length - 1) : k + d;
   if (k >= 0 && k < list.length) playRow(list[k]);
 }
+// beat jumps: 16 beats (Shift: 4) at the playing track's BPM (your tap, an edited value, the tag or Rekordbox); 30 s / 5 s when unknown
+function curBpm() {
+  if (cur === null || !data) return 0;
+  const r = data.rows.find(x => x.index === cur); if (!r) return 0;
+  return tapBpm || parseFloat(S.bpmSet[cur]) || bpmOf(r) || 0;
+}
+function beatJump(dir, fine) {
+  const b = curBpm();
+  seek(dir * (b ? (fine ? 4 : 16) * 60 / b : (fine ? 5 : 30)));
+}
+// tap tempo: tap along; a pause of 2 s starts over; 4+ taps give a BPM
+let taps = [], tapBpm = 0;
+function tap() {
+  const t = performance.now();
+  if (taps.length && t - taps[taps.length - 1] > 2000) taps = [];
+  taps.push(t); if (taps.length > 16) taps.shift();
+  tapBpm = taps.length >= 4 ? Math.round(600000 / ((taps[taps.length - 1] - taps[0]) / (taps.length - 1))) / 10 : 0;
+  showTap();
+}
+function showTap() {
+  if (!taps.length) tapBpm = 0;
+  const box = $("tapVal"); box.replaceChildren();
+  if (!taps.length) return;
+  if (!tapBpm) { box.textContent = `tap ${4 - taps.length} more…`; return; }
+  const r = data && data.rows.find(x => x.index === cur), known = r ? (parseFloat(S.bpmSet[cur]) || bpmOf(r)) : 0;
+  box.append(`${tapBpm} BPM` + (known ? ` · tag ${known}` : ""));
+  if (data && data.want.bpm && data.state === "ready" && r && r.bpm && Math.abs(tapBpm - known) > 0.5) {
+    const use = el("button", {type: "button", title: "Write this BPM (rounded to a whole beat if it is close)"}, "Use");
+    use.onclick = () => { const v = Math.abs(tapBpm - Math.round(tapBpm)) < 0.3 ? Math.round(tapBpm) : tapBpm; S.bpmSet[cur] = String(v); render(); UI.toast(`BPM set to ${v}`); };
+    box.append(use);
+  }
+}
+// drop preview: start at the first loud part after the intro, play 30 s, then go on
+let dropMode = false, dropAt = null, dropEnd = null, autoNext = true;
+function findDrop(pk, dur) {
+  const n = pk.length, w = Math.max(1, Math.round(n / 60)), sm = [];
+  for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let k = Math.max(0, i - w); k <= Math.min(n - 1, i + w); k++) { s += pk[k]; c++; } sm.push(s / c); }
+  const max = Math.max(...sm), from = Math.floor(n * 0.08);
+  for (let i = from; i < n; i++) if (sm[i] >= max * 0.85) return Math.max(0, i / n * dur - 1);
+  return dur * 0.3;
+}
+function dropTick() {
+  if (!dropMode || cur === null || !A.duration) return;
+  if (dropAt === null) { const pk = Waveform.peaks(); if (!pk) return; dropAt = findDrop(pk, A.duration); A.currentTime = dropAt; dropEnd = dropAt + 30; return; }
+  if (A.currentTime >= dropEnd) step(1);
+}
+// tracks you've listened to this session get a dot
+const heard = new Set();
+function markHeard() { if (cur === null) return; heard.add(cur); const tr = document.querySelector(`#rows tr[data-row="${cur}"]`); if (tr) tr.classList.add("heard"); }
 function seek(dt) { if (cur !== null && isFinite(A.duration)) A.currentTime = Math.min(Math.max(A.currentTime + dt, 0), A.duration); }
-A.onplay = A.onpause = markPlaying;
-A.onended = () => step(1);
+A.onplay = () => { markPlaying(); markHeard(); }; A.onpause = markPlaying;
+A.onended = () => { if (autoNext || dropMode) step(1); };
 A.onerror = () => { if (cur !== null) flash("Cannot play this file (missing or not readable)."); };
 A.ontimeupdate = A.onloadedmetadata = () => {
   if (!dragging && A.duration) $("scrub").value = Math.round(A.currentTime / A.duration * 1000);
-  Waveform.update();
+  Waveform.update(); dropTick();
   $("npTime").textContent = `${fmt(A.currentTime)} / ${fmt(A.duration)}`;
 };
 $("scrub").onpointerdown = () => dragging = true;
@@ -1061,18 +1210,39 @@ $("scrub").oninput = e => { if (A.duration) A.currentTime = e.target.value / 100
 $("scrub").onpointerup = () => dragging = false;
 $("pPlay").onclick = () => cur === null ? step(1) : playRow(cur);
 $("pPrev").onclick = () => step(-1); $("pNext").onclick = () => step(1);
-$("pBack").onclick = () => seek(-30); $("pFwd").onclick = () => seek(30);
+$("pBack").onclick = e => beatJump(-1, e.shiftKey); $("pFwd").onclick = e => beatJump(1, e.shiftKey);
+$("pTap").onclick = tap;
+function setAuto(on) { autoNext = on; $("pAuto").classList.toggle("on", on); $("pAuto").setAttribute("aria-pressed", on); try { localStorage.setItem("te-auto", on ? "1" : "0"); } catch (e) {} }
+function setDrops(on) { dropMode = on; dropAt = null; $("pDrops").classList.toggle("on", on); $("pDrops").setAttribute("aria-pressed", on); if (on && cur !== null) dropTick(); UI.toast(on ? "Drop preview: 30 s from each track's first drop" : "Drop preview off"); }
+$("pAuto").onclick = () => setAuto(!autoNext); $("pDrops").onclick = () => setDrops(!dropMode);
+try { setAuto(localStorage.getItem("te-auto") !== "0"); const v = localStorage.getItem("te-vol"); if (v !== null) { $("vol").value = v; A.volume = v / 100; } } catch (e) {}
+$("vol").oninput = () => { A.volume = $("vol").value / 100; try { localStorage.setItem("te-vol", $("vol").value); } catch (e) {} };
+// rate / playlist for the playing track (or the first one shown)
+function keyRow() { const i = cur !== null ? cur : visible[0]; return data && data.rows.find(x => x.index === i); }
+function keyRate(n) { const r = keyRow(); if (!r || !r.pid) return false; const sp = document.querySelector(`#rows tr[data-row="${r.index}"] .rt`); if (!sp) return false; rate(sp, r, n, "set"); return true; }
+function keyPlaylist() { const r = keyRow(); const b = r && document.querySelector(`#rows tr[data-row="${r.index}"] .padd`); if (!b) return false; b.scrollIntoView({block: "center"}); b.click(); return true; }
+UI.shortcuts([["Space", "Play / pause"], ["← →", "Back / forward 16 beats (30 s without a BPM)"], ["Shift ← →", "Back / forward 4 beats (5 s)"], ["N", "Next track"], ["P", "Previous track"],
+  ["Shift 0 … 9", "Jump to 0–90 % of the track"], ["1 … 5", "Rate the playing track (0 clears)"], ["L", "Add the playing track to playlists"], ["T", "Tap tempo"],
+  ["A", "Auto-play next track on / off"], ["D", "Drop preview on / off"], ["⌘ S", "Review and write changes"], ["?", "This list"], ["Esc", "Close a dialog or popover"]]);
+$("pKeys").onclick = () => UI.openShortcuts();
+UI.remember("track-editor", ["optBpm", "optYear", "optGenre", "optQuality", "optCleanup", "optOverwrite", "sortBy", "fAdded", "bk"]);
 document.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); if (!$("apply").disabled) doApply(false); return; }
   if (e.metaKey || e.ctrlKey || e.altKey || !data) return;
   const t = e.target;
   if (t.matches && t.matches("input[type=text],input[type=search],select,textarea")) return;
   const k = e.key;
   const acted = k === " " ? ($("pPlay").onclick(), true)
-    : k === "ArrowLeft" ? (seek(e.shiftKey ? -5 : -30), true)
-    : k === "ArrowRight" ? (seek(e.shiftKey ? 5 : 30), true)
+    : k === "ArrowLeft" ? (beatJump(-1, e.shiftKey), true)
+    : k === "ArrowRight" ? (beatJump(1, e.shiftKey), true)
     : (k === "n" || k === "N") ? (step(1), true)
     : (k === "p" || k === "P") ? (step(-1), true)
-    : /^[0-9]$/.test(k) && cur !== null && A.duration ? (A.currentTime = A.duration * (+k) / 10, true) : false;
+    : e.shiftKey && /^Digit[0-9]$/.test(e.code) && cur !== null && A.duration ? (A.currentTime = A.duration * (+e.code.slice(5)) / 10, true)
+    : !e.shiftKey && /^[0-5]$/.test(k) ? keyRate(+k)
+    : (k === "l" || k === "L") ? keyPlaylist()
+    : (k === "t" || k === "T") ? (tap(), true)
+    : (k === "a" || k === "A") ? (setAuto(!autoNext), UI.toast(autoNext ? "Auto-play next track on" : "Auto-play next track off"), true)
+    : (k === "d" || k === "D") ? (setDrops(!dropMode), true) : false;
   if (acted) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }
 });
 
@@ -1090,6 +1260,6 @@ $("csv").onclick = () => {
 };
 </script>
 <script src="/columns.js"></script>
-<script>DJColumns.init({table: document.querySelector("#rows").closest("table"), key: "bpm-fixes"});</script>
+<script>DJColumns.init({table: document.querySelector("#rows").closest("table"), key: "track-editor"});</script>
 </body>
 </html>
