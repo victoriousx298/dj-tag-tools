@@ -37,6 +37,20 @@ class PlaylistId(unittest.TestCase):
         self.assertIn("code_challenge_method=S256", u)
         self.assertIn("redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fspotify%2Fcallback", u)
 
+    def test_two_login_clicks_both_valid(self):
+        sp.SECRET_FILE = Path(tempfile.mkdtemp()) / "login.json"
+        sp.TOKEN_FILE = Path(tempfile.mkdtemp()) / "token.json"
+        with mock.patch.object(sp, "client_id", return_value="abc"):
+            first = sp.urllib.parse.parse_qs(sp.urllib.parse.urlparse(sp.login_url(8765)).query)["state"][0]
+            sp.login_url(8765)
+            with mock.patch.object(sp, "_token_request", return_value={"access_token": "x", "refresh_token": "r", "expires_in": 3600}):
+                sp.finish_login("code", first, 8765)
+                sp.finish_login("code", first, 8765)   # reloaded callback: fine once logged in
+        self.assertTrue(sp.logged_in())
+        self.assertEqual(sp._verifier(first), sp._verifier(first))
+        self.assertTrue(43 <= len(sp._verifier(first)) <= 128)
+        sp.logout()
+
 
 class Matching(unittest.TestCase):
     Q = [T("a", "Strobe", ["deadmau5"], 637), T("b", "Levels - Radio Edit", ["Avicii"], 200),

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -34,7 +35,8 @@ DEFAULT_PLAYLISTS = {"download": "1lQ1BdN1ReY7hEFq10T6je",
                      "problem": "0uAMRgzzQhfsM07tNna2NG",
                      "downloaded": "6TygOp3Pwuh5258pMlLKUZ"}
 
-_PENDING: dict[str, str] = {}   # OAuth state -> PKCE verifier (one login at a time is plenty)
+SECRET_FILE = ROOT / ".spotify_login.json"   # local secret: the PKCE verifier is derived from it and the login's state,
+                                              # so any login link this tool made still works (restarts, repeated clicks, old tabs)
 _LOCK = threading.Lock()
 
 
@@ -69,24 +71,25 @@ def login_url(port: int) -> str:
     cid = client_id()
     if not cid:
         raise SpotifyError("No Spotify Client ID yet: add it on the Setup page.")
-    verifier = secrets.token_urlsafe(64)[:100]
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = secrets.token_urlsafe(16)
-    with _LOCK:
-        _PENDING.clear()
-        _PENDING[state] = verifier
+    verifier = _verifier(state)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     return f"{AUTH}/authorize?" + urllib.parse.urlencode({
         "client_id": cid, "response_type": "code", "redirect_uri": redirect_uri(port), "scope": SCOPES,
         "code_challenge_method": "S256", "code_challenge": challenge, "state": state})
 
 
 def finish_login(code: str, state: str, port: int) -> None:
-    with _LOCK:
-        verifier = _PENDING.pop(state, None)
-    if not verifier:
-        raise SpotifyError("This login link expired. Start the login again from the Queue tab.")
-    _save_token(_token_request({"grant_type": "authorization_code", "code": code,
-                                "redirect_uri": redirect_uri(port), "code_verifier": verifier}))
+    if not state or not code:
+        raise SpotifyError("Spotify sent no login code. Start the login again from the Queue tab.")
+    try:
+        t = _token_request({"grant_type": "authorization_code", "code": code,
+                            "redirect_uri": redirect_uri(port), "code_verifier": _verifier(state)})
+    except SpotifyError:
+        if logged_in():   # the callback page was reloaded after a login that worked
+            return
+        raise
+    _save_token(t)
 
 
 def logout() -> None:
@@ -112,6 +115,24 @@ def _token_request(form: dict) -> dict:
         raise SpotifyError(f"Spotify login failed: {msg}") from None
 
 
+def _verifier(state: str) -> str:
+    with _LOCK:
+        try:
+            key = json.loads(SECRET_FILE.read_text())["secret"]
+        except (OSError, ValueError, KeyError, TypeError):
+            key = secrets.token_hex(32)
+            _write_private(SECRET_FILE, {"secret": key})
+    return hmac.new(key.encode(), state.encode(), hashlib.sha256).hexdigest() * 2   # 128 chars, PKCE allows 43..128
+
+
+def _write_private(path: Path, obj) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(obj, f)
+    tmp.replace(path)
+
+
 def _load_token() -> dict:
     try:
         return json.loads(TOKEN_FILE.read_text())
@@ -123,11 +144,7 @@ def _save_token(t: dict) -> None:
     old = _load_token()
     t = {**t, "refresh_token": t.get("refresh_token") or old.get("refresh_token"),
          "expires_at": time.time() + int(t.get("expires_in", 3600)) - 60}
-    tmp = TOKEN_FILE.with_name(TOKEN_FILE.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(t, f)
-    tmp.replace(TOKEN_FILE)
+    _write_private(TOKEN_FILE, t)
 
 
 def _access_token() -> str:

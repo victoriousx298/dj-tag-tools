@@ -17,3 +17,4 @@ settings.json.tmp
 .music_membership.json
 .spotify_token.json
 .spotify_retry.json
+.spotify_login.json

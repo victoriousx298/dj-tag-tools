@@ -130,7 +130,7 @@ def handle_get(h, u, q) -> bool:
         if p == "/queue":
             h._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif p == "/spotify/login":
-            h.send_response(302); h.send_header("Location", sp.login_url(_port(h)))
+            h.send_response(302); h.send_header("Location", sp.login_url(_port(h))); h.send_header("Cache-Control", "no-store")
             h.send_header("Content-Length", "0"); h.end_headers()
         elif p == "/spotify/callback":
             if q.get("error"):
