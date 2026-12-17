@@ -37,7 +37,7 @@ section h2{font-size:30px;line-height:1.1;margin:0 0 8px;font-weight:700}
 .btn.g{background:var(--ok);border-color:var(--ok);color:#fff}
 .pill{display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 9px;font-size:12px;white-space:nowrap}
 .ok{background:var(--okbg);color:var(--ok)}.wa{background:var(--wabg);color:var(--wa)}.bad{background:var(--badbg);color:var(--bad)}.kp{background:var(--keepbg);color:var(--keep)}.cu{background:var(--custbg);color:var(--cust)}.gr{background:color-mix(in srgb,var(--mu) 15%,transparent);color:var(--mu)}
-.dash{border:1px dashed currentColor;background:transparent}
+.dash{border:1px dashed currentColor;background:transparent}.acc{color:var(--ac);background:transparent}.na{background:#fff;color:#555;border:1px solid #ccc}
 .mu{color:var(--mu)}.sm{font-size:12px}
 .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line)}
 .tabs span{padding:8px 12px;font-size:13px;color:var(--mu);border-bottom:2px solid transparent}
@@ -96,6 +96,39 @@ footer{background:var(--sea);color:#cfe6f7;padding:28px 0;font-size:14px}
 </div></header>
 
 <main class="w">
+
+<section id="colors">
+<h2>Colours in the track table: today vs unified</h2>
+<p class="lead">Every chip style the Track Editor draws today, column by column. The same colour means different things in different columns. That's why it feels inconsistent.</p>
+<div class="scroll"><table style="font-size:14px;max-width:1100px">
+<tr><th>Column</th><th>Today</th><th>Meaning today</th><th>Unified</th></tr>
+<tr><td><b>Track</b> length</td><td><span class="pill ok">↓ (0:48)</span></td><td>Too short / long. Uses the "will be written" style by accident, so it shows the ↓ arrow</td><td><span class="pill wa">⚠ 0:48</span></td></tr>
+<tr><td>Track flags</td><td><span class="pill wa">⚠ WAV not mp3</span></td><td>Check this file</td><td><span class="pill wa">⚠ WAV</span></td></tr>
+<tr><td>Quality</td><td><span class="pill ok">20.5k</span> <span class="pill wa">18.6k</span> <span class="pill bad">16k</span></td><td>Good / medium / poor. Here green means "good", in other columns "will be written"</td><td><span class="mu sm">20.5k</span> <span class="pill wa">⚠ 18.6k</span> <span class="pill bad">⚠ 16k</span></td></tr>
+<tr><td>Rating</td><td>★★★☆☆</td><td>Saved in Music at once</td><td>★★★☆☆ <span class="pill ok">✓</span> <span class="sm mu">after a change</span></td></tr>
+<tr><td><b>Playlists</b></td><td><span class="pill ok">Deep</span> <span class="pill kp">Warmup</span> <span class="pill gr dash">＋ Peak</span></td><td>Green = already in it · blue = just added · grey dashed = suggestion. <b>Blue means the opposite of what it means in BPM/Year/Genres.</b></td><td><span class="pill gr">Deep</span> <span class="pill ok">✓ Warmup</span> <span class="pill acc dash">? Peak</span></td></tr>
+<tr><td><b>BPM</b></td><td><span class="pill kp">● 124</span> <span class="pill ok dash">124</span> <span class="pill wa dash">? 122.9</span> <span class="pill ok"><s>120</s> → ↓ 124</span> <span class="pill na">N/A</span></td><td>Blue = stays · green dashed = Rekordbox agrees · amber dashed = Rekordbox differs, click to use · green = will be written · white box = nothing found (bright white in dark mode)</td><td><span class="pill gr">124 <span title="Rekordbox agrees">✓</span></span> <span class="pill acc dash">? 122.9</span> <span class="pill ok">↓ 124</span><br><span class="sm mu"><s>120</s></span> · <span class="sm mu">– not found</span></td></tr>
+<tr><td><b>Year</b></td><td><span class="pill kp">● 2019</span> <span class="pill ok">↓ 2024</span> <span class="pill wa dash"><s>1970</s></span> <span class="pill wa dash">? 2018</span></td><td>Same as BPM, plus amber dashed with strikethrough = 1970 will be cleared</td><td><span class="pill gr">2019</span> <span class="pill ok">↓ 2024</span> <span class="pill ok">↓ cleared</span> <span class="pill acc dash">? 2018</span></td></tr>
+<tr><td><b>Genres</b></td><td><span class="pill kp">● House</span> <span class="pill ok">↓ Deep House</span> <span class="pill wa dash">? Garage</span> <span class="pill wa dash"><i>? Dance</i></span></td><td>Blue = in your tag · green = will be written · amber dashed = suggestion (MusicBrainz medium, Wikipedia song, Wikipedia artist in italics)</td><td><span class="pill gr">House</span> <span class="pill ok">↓ Deep House</span> <span class="pill acc dash">? Garage</span> <span class="pill acc dash"><i>? Dance</i></span></td></tr>
+<tr><td><b>Cleanup</b></td><td>☑ artist: <s style="color:var(--bad)">A/B</s> → <u style="color:var(--ok)">A, B</u></td><td>Checkbox + red/green text, no chips at all</td><td><span class="pill ok">↓ A, B</span> <span class="sm mu"><s>A/B</s></span> <span class="sm mu">(click to undo)</span></td></tr>
+<tr><td>Pending</td><td><span class="mu">⏳ analysing… · waiting</span></td><td>Text</td><td><span class="skel" style="display:inline-block;width:50px;height:10px;border-radius:99px;background:var(--line)"></span></td></tr>
+</table></div>
+
+<h3 style="margin:28px 0 8px;font-size:22px">Suggestion: four meanings, the same in every column</h3>
+<div class="vars" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))">
+<div class="var"><h3><span class="pill gr">124</span></h3><p class="note"><b>Grey: as it is now.</b> Your current tag or playlist. Quiet, because most cells are like this. A small ✓ means a source agrees.</p></div>
+<div class="var"><h3><span class="pill ok">↓ 124</span> <span class="pill ok">✓ Warmup</span></h3><p class="note"><b>Green: changed by you.</b> ↓ = will be written on Write. ✓ = already saved in Music (ratings, playlists). The old value is shown below, struck through.</p></div>
+<div class="var"><h3><span class="pill acc dash">? Garage</span></h3><p class="note"><b>Blue dashed: suggestion.</b> Click to take it. MusicBrainz, Wikipedia, Rekordbox and suggested playlists all look the same; where it comes from shows on hover (artist-level guesses in italics).</p></div>
+<div class="var"><h3><span class="pill wa">⚠ 0:48</span> <span class="pill bad">⚠ 16k</span></h3><p class="note"><b>Amber / red: check this.</b> Only for warnings (length, format, low quality). Never for data.</p></div>
+</div>
+<p class="sm mu">Also: "not found" becomes plain grey text, and Cleanup uses the same green chips with the old value struck through.</p>
+
+<h3 style="margin:28px 0 8px;font-size:22px">Click to edit instead of the ✎ pencil</h3>
+<div class="vars">
+<div class="var"><h3>Today</h3><div class="mock"><span class="pill kp">● 124</span> <span class="mu">✎</span></div><p class="note">A small target, easy to miss. It also takes room in every BPM and Year cell.</p></div>
+<div class="var"><span class="rec">Pick</span><h3>Click the value</h3><div class="mock"><span class="pill gr" style="border-bottom:1px dotted var(--mu);border-radius:99px 99px 0 0">124</span> <span class="sm mu">hover: text cursor, dotted line</span><div style="margin-top:8px"><span style="border:1px solid var(--ac);border-radius:6px;padding:2px 8px;background:var(--card)">126|</span> <span class="sm mu">Enter saves · Esc cancels</span></div><div style="margin-top:8px"><span class="pill ok">↓ 126</span><br><span class="sm mu"><s>124</s></span></div></div><p class="note">Yes, it works. The value itself is the button. Clicking a <i>suggestion</i> still takes it, and clicking a green value edits it again. Clearing the field brings back the old value. Tab moves on to the next row's same field for fast typing.</p></div>
+</div>
+</section>
 
 <section id="full">
 <h2>Your choices, as one page</h2>
