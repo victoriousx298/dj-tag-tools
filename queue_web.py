@@ -145,7 +145,7 @@ def handle_get(h, u, q) -> bool:
             h._json(200, queue(force=q.get("fresh", ["0"])[0] == "1"))
         else:
             return False
-    except sp.SpotifyError as e:
+    except (sp.SpotifyError, OSError, ValueError) as e:   # never drop the connection without an answer
         if p == "/spotify/callback":
             h._send(400, f"<p>{e}</p><p><a href='/queue'>Back to the Queue tab</a></p>".encode(), "text/html; charset=utf-8")
         else:

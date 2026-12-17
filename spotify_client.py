@@ -16,6 +16,7 @@ import json
 import os
 import secrets
 import threading
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -42,6 +43,18 @@ _LOCK = threading.Lock()
 
 class SpotifyError(Exception):
     pass
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """python.org builds on macOS ship without CA certs; use certifi's bundle when present."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+_CTX = _ssl_context()
 
 
 def client_id() -> str:
@@ -105,7 +118,7 @@ def _token_request(form: dict) -> dict:
     req = urllib.request.Request(f"{AUTH}/api/token", data=data,
                                  headers={"Content-Type": "application/x-www-form-urlencoded"})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with urllib.request.urlopen(req, timeout=20, context=_CTX) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         try:
@@ -113,6 +126,8 @@ def _token_request(form: dict) -> dict:
         except ValueError:
             msg = e.reason
         raise SpotifyError(f"Spotify login failed: {msg}") from None
+    except urllib.error.URLError as e:
+        raise SpotifyError(f"Spotify not reachable: {e.reason}") from None
 
 
 def _verifier(state: str) -> str:
@@ -167,7 +182,7 @@ def _call(method: str, path: str, body: dict | None = None, _retry: int = 2) -> 
     req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Authorization": f"Bearer {_access_token()}", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.urlopen(req, timeout=30, context=_CTX) as r:
             raw = r.read()
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
