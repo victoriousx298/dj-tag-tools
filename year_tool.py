@@ -35,6 +35,7 @@ class YearRow:
     action: str = ""                 # WRITE | SKIP
     detail: str = ""
     result: str = ""
+    spotify: Optional[int] = None    # fallback suggestion when MusicBrainz has no year (never written automatically)
 
 
 def parse_existing_year(text: Optional[str]) -> Optional[int]:
@@ -80,6 +81,41 @@ def write_year(path: Path, year: Optional[int]) -> None:
     else:
         tags.setall("TDRC", [TDRC(encoding=3 if version == 4 else 1, text=[str(year)])])
     tags.save(str(path), v2_version=version)
+
+
+_SP_OFF = False   # set after Spotify fails (not logged in, error): no more tries in this run
+
+
+def spotify_year(artist: str, title: str) -> Optional[int]:
+    """Earliest release year of an exact title + artist match on Spotify (albums and singles, not compilations)."""
+    global _SP_OFF
+    if _SP_OFF:
+        return None
+    try:
+        import urllib.parse
+        import spotify_client as sp
+        if not sp.logged_in():
+            _SP_OFF = True
+            return None
+        a, t = genre_tool.primary_artist(artist), genre_tool.clean_title(title)
+        if not a or not t:
+            return None
+        q = urllib.parse.quote(f'track:"{t}" artist:"{a}"'.replace("\\", ""))
+        items = sp._call("GET", f"/search?q={q}&type=track&limit=10").get("tracks", {}).get("items", [])
+        years = []
+        for it in items:
+            alb = it.get("album") or {}
+            if alb.get("album_type") == "compilation" or genre_tool.norm(it.get("name", "")) != genre_tool.norm(t):
+                continue
+            if not any(genre_tool.norm(a) in genre_tool.norm(x.get("name", "")) for x in it.get("artists", [])):
+                continue
+            y = (alb.get("release_date") or "")[:4]
+            if y.isdigit():
+                years.append(int(y))
+        return min(years) if years else None
+    except Exception:
+        _SP_OFF = True
+        return None
 
 
 def musicbrainz_year(mb, artist: str, title: str) -> tuple[Optional[int], str]:
@@ -145,6 +181,8 @@ def plan(entries: list[dict], bpm_rows: Optional[list], mb, progress=None, out: 
                 except Exception as ex:
                     r.proposed, d = None, f"lookup failed: {ex}"
                 r.source, r.detail = ("MusicBrainz", "") if r.proposed else ("", d)
+                if not r.proposed:
+                    r.spotify = spotify_year(r.artist, r.title)
                 if r.proposed:
                     r.action = "WRITE"
                     r.detail = "replace 1970" if parse_existing_year(r.existing) == 1970 else "fill empty year"

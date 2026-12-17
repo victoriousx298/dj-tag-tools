@@ -314,7 +314,7 @@ class Job:
                     "ignored": [f"{pg(s.genre)} ({s.votes})" for s in g.suggestions if s.confidence == "low"],
                     "written": g.override if g.result else ""}
             if y:
-                row["year"] = {"existing": y.existing, "proposed": y.proposed, "source": y.source,
+                row["year"] = {"existing": y.existing, "proposed": y.proposed, "source": y.source, "spotify": y.spotify,
                                "action": y.action, "detail": y.detail, "result": y.result}
             if c:
                 row["cleanup"] = {"action": c.action, "detail": c.detail, "result": c.result,

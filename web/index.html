@@ -918,7 +918,7 @@ function yearCell(r, locked) {
       if (x.existing) put(out, oldv(x.existing));
     } else {
       put(out, x.existing ? editable(now(x.existing, "current tag"), r, locked, has, setYear, true) : el("span", {class: "nf"}, "–"), " ",
-          sug(x.proposed || "clear", "MusicBrainz", locked, () => S.year.add(r.index)));
+          sug(x.proposed || "clear", "MusicBrainz", locked, () => S.year.add(r.index)), spSug(r, x, locked));
     }
     put(out, " ", resultBadge(x.result));
     return out;
@@ -927,10 +927,16 @@ function yearCell(r, locked) {
     const same = x.proposed && has === String(x.proposed);
     put(out, editable(now(x.existing, "current tag", same ? "MusicBrainz agrees" : ""), r, locked, has, setYear, true));
     if (x.proposed && !same) put(out, " ", sug(x.proposed, "MusicBrainz says something else", locked, () => { S.yearSet[r.index] = String(x.proposed); }));
+    put(out, spSug(r, x, locked));
     return out;
   }
-  put(out, editable(nf(x.detail || "no exact MusicBrainz match with a date"), r, locked, "", setYear, false));
+  put(out, editable(nf(x.detail || "no exact MusicBrainz match with a date"), r, locked, "", setYear, false), spSug(r, x, locked));
   return out;
+}
+// MusicBrainz has no year: the release year of the track on Spotify, offered as a suggestion (click to take it)
+function spSug(r, x, locked) {
+  if (!x.spotify || x.proposed || String(x.spotify) === yr4(x.existing)) return null;
+  return sug(x.spotify, "Spotify (release date of the album or single)", locked, () => { S.yearSet[r.index] = String(x.spotify); });
 }
 
 function bpmCell(r, locked) {
