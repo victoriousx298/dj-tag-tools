@@ -335,19 +335,26 @@ def _analyse(job: Job, entries: list[dict], live: bool) -> tuple[list, list, lis
     bpm, genre, year, clean = [], [], [], []
     if live:
         job.genre_rows, job.year_rows, job.clean_rows = genre, year, clean
+    bpm_iter = None
     if job.want_bpm:
         job.progress(0, n, "Reading the Rekordbox library (from a temporary copy)…")
         args = SimpleNamespace(overwrite=job.overwrite, round=False)
-        bpm = bpm_tool.plan(entries, args, lambda wanted: bpm_tool.load_from_master_db(bpm_tool.DEFAULT_DB, wanted))
+        bpm_iter = bpm_tool.iter_plan(entries, args, lambda wanted: bpm_tool.load_from_master_db(bpm_tool.DEFAULT_DB, wanted))
         if live:
-            job.bpm_rows = bpm
+            job.bpm_rows = bpm   # filled one track at a time below
     mb = genre_tool.MusicBrainz(CACHE, contact()) if (job.want_genre or job.want_year) else None
-    if job.want_genre:
-        genre_tool.plan(entries, mb, progress=lambda d, t, m: job.progress(d, t, f"Looking up genres: {m}"), out=genre)
-    if job.want_year:
-        year_tool.plan(entries, bpm or None, mb, progress=lambda d, t, m: job.progress(d, t, f"Looking up years: {m}"), out=year)
-    if job.want_cleanup:
-        cleanup_tool.plan(entries, progress=lambda d, t, m: job.progress(d, t, f"Checking tags: {m}"), out=clean)
+    # track by track, top to bottom: the first rows are complete (and editable) as early as possible
+    gseen, yseen, cseen = set(), set(), set()
+    for k, e in enumerate(entries):
+        if bpm_iter:
+            bpm.append(next(bpm_iter))   # the first call reads the Rekordbox library
+        job.progress(k, n, f"{e.get('Artist', '')} - {e.get('Name', '')}")
+        if job.want_genre:
+            genre_tool.plan([e], mb, out=genre, base=k, seen=gseen)
+        if job.want_year:
+            year_tool.plan([e], bpm or None, mb, out=year, base=k, seen=yseen)
+        if job.want_cleanup:
+            cleanup_tool.plan([e], out=clean, base=k, seen=cseen)
     return bpm, genre, year, clean
 
 

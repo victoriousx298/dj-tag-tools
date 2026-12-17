@@ -567,6 +567,7 @@ function renderChips() {
     ...(W.genre ? [el("p", {}, `Genres: up to ${data.max_genres} per track; drag to reorder; × removes a current genre.`)] : []));
 }
 function buildRow(r, W, locked, memTds) {
+  locked = locked && Object.keys(r.wait || {}).length > 0;   // while the analysis runs, a track is editable as soon as all its own lookups are done
     const play = r.path ? el("button", {class: "play", title: "Preview this track"}, "▶") : null;
     if (play) { play.dataset.row = r.index; play.onclick = () => playRow(r.index); }
     // compact track cell: title (+ length, quality), then artist · stars

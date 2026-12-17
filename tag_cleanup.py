@@ -109,9 +109,10 @@ def write_fields(path: Path, values: dict[str, str]) -> None:
     tags.save(str(path), v2_version=version)
 
 
-def plan(entries: list[dict], progress=None, out: list | None = None) -> list[CleanRow]:
-    rows, seen = (out if out is not None else []), set()
-    for i, e in enumerate(entries, 1):
+def plan(entries: list[dict], progress=None, out: list | None = None, base: int = 0, seen: set | None = None) -> list[CleanRow]:
+    """base / seen: when called for one track at a time, its position in the whole list and the shared set of paths already seen."""
+    rows, seen = (out if out is not None else []), (set() if seen is None else seen)
+    for i, e in enumerate(entries, base + 1):
         if progress:
             progress(i - 1, len(entries), f"{e.get('Artist', '')} - {e.get('Name', '')}")
         r = CleanRow(i, bpm_tool.resolve_location(e.get("Location", "")))

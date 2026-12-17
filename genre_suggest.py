@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import http.client
 import json
 import os
 import re
@@ -31,7 +32,7 @@ import rekordbox_bpm_sync as bpm_tool
 
 MAX_GENRES = 5
 MB = "https://musicbrainz.org/ws/2"
-MIN_INTERVAL = 1.1  # seconds between uncached requests (MusicBrainz: ~1 req/s)
+MIN_INTERVAL = 1.0  # seconds between uncached requests (MusicBrainz allows ~1 req/s on average)
 SMALL_WORDS = {"and", "of", "the", "in", "on", "for", "to"}
 LEVELS = ["low", "medium", "high"]
 
@@ -95,8 +96,18 @@ def pretty_genre(name: str) -> str:
 # MusicBrainz client with on-disk cache
 # --------------------------------------------------------------------------
 
+_SSL: Optional[ssl.SSLContext] = None
+
+
 def _ssl_context() -> ssl.SSLContext:
-    """python.org builds on macOS ship without CA certs; use certifi's bundle when present."""
+    """python.org builds on macOS ship without CA certs; use certifi's bundle when present (built once)."""
+    global _SSL
+    if _SSL is None:
+        _SSL = _make_ssl_context()
+    return _SSL
+
+
+def _make_ssl_context() -> ssl.SSLContext:
     try:
         import certifi
         return ssl.create_default_context(cafile=certifi.where())
@@ -112,8 +123,29 @@ class MusicBrainz:
         self.ua = f"{ua} ( {contact} )" if contact else f"{ua} (personal-use script)"
         self.verbose = verbose
         self._last = 0.0
+        self._conn: Optional[http.client.HTTPSConnection] = None
         self.requests = 0
         self._genres: Optional[set[str]] = None
+
+    def _fetch(self, url: str) -> str:
+        """One GET over a kept-alive connection (saves a TLS handshake per request); a dropped connection is retried once."""
+        u = urllib.parse.urlsplit(url)
+        for attempt in (0, 1):
+            if self._conn is None:
+                self._conn = http.client.HTTPSConnection(u.netloc, timeout=30, context=_ssl_context())
+            try:
+                self._conn.request("GET", u.path + "?" + u.query, headers={"User-Agent": self.ua, "Accept": "application/json"})
+                resp = self._conn.getresponse()
+                data = resp.read()
+            except (http.client.HTTPException, OSError):
+                self._conn.close(); self._conn = None
+                if attempt:
+                    raise
+                continue
+            if resp.status != 200:
+                raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, None)
+            return data.decode("utf-8")
+        raise urllib.error.URLError("no response")
 
     def _get(self, path: str, params: dict, text: bool = False):
         url = f"{MB}/{path}?" + urllib.parse.urlencode(params)
@@ -122,20 +154,23 @@ class MusicBrainz:
             body = row[0]
         else:
             body = None
-            for attempt in range(4):
+            for attempt in range(6):
                 wait = MIN_INTERVAL - (time.monotonic() - self._last)
                 if wait > 0:
                     time.sleep(wait)
                 self._last = time.monotonic()
-                req = urllib.request.Request(url, headers={"User-Agent": self.ua, "Accept": "application/json"})
                 try:
-                    with urllib.request.urlopen(req, timeout=30, context=_ssl_context()) as r:
-                        body = r.read().decode("utf-8")
+                    body = self._fetch(url)
                     self.requests += 1
                     break
                 except urllib.error.HTTPError as e:
-                    if e.code in (429, 503) and attempt < 3:
-                        time.sleep(3 * (attempt + 1))
+                    if e.code in (429, 503) and attempt < 5:
+                        # MusicBrainz says how long to wait (usually 1 s); a fixed 3-9 s back-off made every lookup slow
+                        try:
+                            ra = float(e.headers.get("Retry-After", "") or 0)
+                        except ValueError:
+                            ra = 0.0
+                        time.sleep(min(max(ra, 1.0) * (1 + attempt * 0.5), 10))
                         continue
                     raise
             self.db.execute("INSERT OR REPLACE INTO cache VALUES (?,?,?)", (url, body, datetime.now().isoformat()))
@@ -154,14 +189,19 @@ class MusicBrainz:
         q = f'artist:"{artist}" AND recording:"{title}"'.replace("\\", "")
         return self._get("recording", {"query": q, "fmt": "json", "limit": 8}).get("recordings", [])
 
-    def artist_genres(self, name: str) -> dict[str, int]:
+    def artist_genres(self, name: str, artist_id: str = "") -> dict[str, int]:
+        if artist_id:   # known from the recording search: no need to search for the artist again (one request less)
+            return self._artist_votes(artist_id)
         res = self._get("artist", {"query": f'artist:"{name}"', "fmt": "json", "limit": 3}).get("artists", [])
         exact = [a for a in res if a.get("score", 0) >= 95 and norm(a.get("name", "")) == norm(name)]
         if len(exact) > 1:
             return {}  # several artists with this exact name: cannot tell which one
         if not exact:
             return {}
-        full = self._get(f"artist/{exact[0]['id']}", {"inc": "genres+tags", "fmt": "json"})
+        return self._artist_votes(exact[0]["id"])
+
+    def _artist_votes(self, artist_id: str) -> dict[str, int]:
+        full = self._get(f"artist/{artist_id}", {"inc": "genres+tags", "fmt": "json"})
         votes: dict[str, int] = {}
         for item in (full.get("genres") or []) + (full.get("tags") or []):
             n = item["name"].lower()
@@ -187,7 +227,7 @@ def _artist_matches(rec: dict, artist: str) -> bool:
     return bool(norm(artist)) and norm(artist) in names
 
 
-def recording_votes(mb: MusicBrainz, artist: str, title: str) -> tuple[dict[str, int], bool]:
+def recording_votes(mb: MusicBrainz, artist: str, title: str, ids: set | None = None) -> tuple[dict[str, int], bool]:
     """Return (votes, ambiguous). Ambiguous = matching recordings belong to several different
     MusicBrainz artists that share the name (e.g. two artists called "Eve")."""
     votes: dict[str, int] = {}
@@ -202,6 +242,8 @@ def recording_votes(mb: MusicBrainz, artist: str, title: str) -> tuple[dict[str,
             n = item["name"].lower()
             if n in mb.genre_names:
                 votes[n] = votes.get(n, 0) + item.get("count", 0)
+    if ids is not None:
+        ids |= artist_ids
     return votes, len(artist_ids) > 1
 
 
@@ -229,15 +271,16 @@ def suggest(mb: MusicBrainz, artist: str, title: str) -> list[Suggestion]:
     if not artist1 or not full:
         return []
     basis = "recording"
-    rec, amb = recording_votes(mb, artist1, full)
+    ids: set[str] = set()
+    rec, amb = recording_votes(mb, artist1, full, ids)
     if not rec:
         b = base_title(full)
         if b and norm(b) != norm(full):
-            rec, amb = recording_votes(mb, artist1, b)
+            rec, amb = recording_votes(mb, artist1, b, ids)
             basis = "recording(base title)"
     if amb:
         basis += " ambiguous"
-    art = mb.artist_genres(artist1)
+    art = mb.artist_genres(artist1, next(iter(ids)) if len(ids) == 1 and not amb else "")
     out: dict[str, Suggestion] = {}
     for g, v in rec.items():
         out[g] = Suggestion(g, grade(v, basis, art.get(g, 0) > 0), v, basis)
@@ -320,11 +363,11 @@ class Row:
         return ", ".join(pretty_genre(s.genre) for s in self.chosen)
 
 
-def plan(entries: list[dict], mb: MusicBrainz, progress=None, out: list | None = None) -> list[Row]:
+def plan(entries: list[dict], mb: MusicBrainz, progress=None, out: list | None = None, base: int = 0, seen: set | None = None) -> list[Row]:
     """`out`: if given, every row is appended to it as soon as it exists (action "" while it is being looked up),
     so the web interface can show the analysis live."""
-    rows, seen = (out if out is not None else []), set()
-    for i, e in enumerate(entries, 1):
+    rows, seen = (out if out is not None else []), (set() if seen is None else seen)   # base / seen: see tag_cleanup.plan
+    for i, e in enumerate(entries, base + 1):
         if progress:
             progress(i - 1, len(entries), f"{e.get('Artist', '')} - {e.get('Name', '')}")
         loc = e.get("Location", "")

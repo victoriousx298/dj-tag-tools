@@ -343,6 +343,12 @@ class Row:
 
 
 def plan(entries: list[dict[str, str]], args, loader) -> list[Row]:
+    return list(iter_plan(entries, args, loader))
+
+
+def iter_plan(entries: list[dict[str, str]], args, loader):
+    """Like plan(), but yields each decided row in turn (the Rekordbox library is read once, up front), so the web
+    interface can finish one track completely before it starts the next."""
     rows: list[Row] = []
     for i, e in enumerate(entries, 1):
         r = Row(i, e.get("Location", ""), artist=e.get("Artist", ""), title=e.get("Name", ""))
@@ -353,53 +359,57 @@ def plan(entries: list[dict[str, str]], args, loader) -> list[Row]:
     seen: dict[str, int] = {}
 
     for r in rows:
-        if not r.path:
-            r.match, r.action, r.detail = "invalid location", "SKIP", "location cannot be resolved to a local path"
-            continue
-        key = path_key(r.path)
-        if key in seen:
-            r.match, r.action, r.detail = "duplicate", "SKIP", f"same file as playlist row {seen[key]}"
-            continue
-        seen[key] = r.index
-        hits = lib.get(key, [])
-        if not hits:
-            r.match, r.action, r.detail = "unmatched", "SKIP", "path not found in Rekordbox library"
-            continue
-        if len(hits) > 1:
-            r.match, r.action = "ambiguous", "SKIP"
-            r.detail = f"{len(hits)} Rekordbox tracks share this path"
-            continue
-        t = hits[0]
-        r.match, r.track_id = "matched", t.track_id
-        r.artist, r.title = t.artist or r.artist, t.title or r.title
-        r.rb_bpm = t.bpm_raw
-        r.rb_year = t.year
-        if r.rb_bpm is None:
-            r.action, r.detail = "SKIP", "Rekordbox BPM missing, zero or invalid"
-            continue
-        r.bpm_text = format_bpm(r.rb_bpm, args.round)
-        p = Path(r.path)
-        if p.suffix.lower() != ".mp3":
-            r.action, r.detail = "SKIP", "not an MP3 file"
-            continue
-        if not p.is_file():
-            r.action, r.detail = "SKIP", "file missing on disk"
-            continue
-        r.existing, err = read_existing_bpm(p)
-        if err:
-            r.action, r.detail = "SKIP", err
-            continue
-        has = existing_counts_as_set(r.existing)
-        if has:
-            r.flags.add("has_bpm")
-        if has and not args.overwrite:
-            r.action, r.detail = "SKIP", "existing BPM tag (use --overwrite)"
-        elif has and parse_bpm(r.existing) == parse_bpm(r.bpm_text):
-            r.action, r.detail = "SKIP", "existing BPM already identical"
-        else:
-            r.action = "UPDATE"
-            r.detail = "overwrite existing" if has else "write new"
-    return rows
+        _decide(r, lib, seen, args)
+        yield r
+
+
+def _decide(r: Row, lib: dict, seen: dict, args) -> None:
+    if not r.path:
+        r.match, r.action, r.detail = "invalid location", "SKIP", "location cannot be resolved to a local path"
+        return
+    key = path_key(r.path)
+    if key in seen:
+        r.match, r.action, r.detail = "duplicate", "SKIP", f"same file as playlist row {seen[key]}"
+        return
+    seen[key] = r.index
+    hits = lib.get(key, [])
+    if not hits:
+        r.match, r.action, r.detail = "unmatched", "SKIP", "path not found in Rekordbox library"
+        return
+    if len(hits) > 1:
+        r.match, r.action = "ambiguous", "SKIP"
+        r.detail = f"{len(hits)} Rekordbox tracks share this path"
+        return
+    t = hits[0]
+    r.match, r.track_id = "matched", t.track_id
+    r.artist, r.title = t.artist or r.artist, t.title or r.title
+    r.rb_bpm = t.bpm_raw
+    r.rb_year = t.year
+    if r.rb_bpm is None:
+        r.action, r.detail = "SKIP", "Rekordbox BPM missing, zero or invalid"
+        return
+    r.bpm_text = format_bpm(r.rb_bpm, args.round)
+    p = Path(r.path)
+    if p.suffix.lower() != ".mp3":
+        r.action, r.detail = "SKIP", "not an MP3 file"
+        return
+    if not p.is_file():
+        r.action, r.detail = "SKIP", "file missing on disk"
+        return
+    r.existing, err = read_existing_bpm(p)
+    if err:
+        r.action, r.detail = "SKIP", err
+        return
+    has = existing_counts_as_set(r.existing)
+    if has:
+        r.flags.add("has_bpm")
+    if has and not args.overwrite:
+        r.action, r.detail = "SKIP", "existing BPM tag (use --overwrite)"
+    elif has and parse_bpm(r.existing) == parse_bpm(r.bpm_text):
+        r.action, r.detail = "SKIP", "existing BPM already identical"
+    else:
+        r.action = "UPDATE"
+        r.detail = "overwrite existing" if has else "write new"
 
 
 # --------------------------------------------------------------------------

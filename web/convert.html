@@ -34,10 +34,11 @@
   td { padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
   tr.sel td { background:var(--keepbg); } tr.trk { cursor:pointer; }
   td.n { color:var(--muted); width:34px; } td.small { font-size:13px; }
-  .b { display:inline-block; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:600; white-space:nowrap; }
-  .b.CONVERT { background:var(--keepbg); color:var(--keep); } .b.RENAME { background:var(--custbg); color:var(--cust); }
-  .b.TAGS { background:var(--okbg); color:var(--ok); } .b.OK { background:var(--graybg); color:var(--gray); }
-  .b.SKIP { background:var(--warnbg); color:var(--warn); } .b.bad { background:var(--badbg); color:var(--bad); } .b.good { background:var(--okbg); color:var(--ok); }
+  .b { display:inline-block; padding:1px 8px; border-radius:6px; font-size:12px; font-weight:500; white-space:nowrap; border:1.5px solid transparent; }   /* same look as the Track Editor tags */
+  .b.CONVERT { background:var(--keepbg); color:var(--keep); border-color:var(--keep); } .b.RENAME { background:var(--custbg); color:var(--cust); }
+  .b.TAGS { background:var(--okbg); color:var(--ok); border-color:var(--ok); } .b.OK { background:var(--graybg); color:var(--gray); border-color:var(--line); }
+  .b.SKIP { background:var(--warnbg); color:var(--warn); border-color:var(--warn); } .b.bad { background:var(--badbg); color:var(--bad); border-color:var(--bad); } .b.good { background:var(--okbg); color:var(--ok); border-color:var(--ok); }
+  .b.sp { background:transparent; color:var(--muted); border-color:var(--line); border-style:dashed; } .b.sp.SKIP { color:var(--warn); border-color:var(--warn); } .b.sp.bad { color:var(--bad); border-color:var(--bad); }
   .note { font-size:12px; color:var(--muted); margin-top:3px; } .note.w { color:var(--warn); }
   tr.flag td { background:color-mix(in srgb, var(--warn) 9%, transparent); } tr.flag td:first-child { box-shadow:inset 4px 0 0 var(--warn); }
   button.play { padding:0 7px; font-size:12px; line-height:22px; margin-right:6px; border-radius:50%; }
@@ -117,7 +118,7 @@
       <span class="b bad">failed</span>
       <input type="text" class="edited" value="edited by you" disabled style="width:110px;padding:2px 6px">
       <span class="b SKIP">⚠ 0:45</span> shorter than 1 min or longer than 10 min &nbsp;
-      <span class="flagb">⚠ not an MP3</span> <span class="b bad">Spotify 3:20</span> Spotify length differs by more than 10 s
+      <span class="flagb">⚠ not an MP3</span> <span class="b sp SKIP">⚠ Spotify 3:20</span> <span class="b sp bad">⚠ Spotify 3:20</span> Spotify length differs by more than 3 s (amber) or 10 s (red)
       <span style="background:var(--keepbg);padding:2px 8px;border-radius:6px">open in sidebar</span></div>
     <div class="row" style="margin-bottom:12px">
       <label>Show <select id="filter" style="font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)">
@@ -194,7 +195,7 @@ async function pollBackground(id) {
     for (const [rid, q] of Object.entries(j.results)) {
       const td = $("q" + rid); if (!td || td.dataset.done) continue; td.dataset.done = 1;
       td.innerHTML = q.error ? `<span class="b bad" title="${esc(q.error)}">error</span>`
-        : `<span class="b ${q.khz >= 19.5 ? "good" : q.khz >= 16 ? "SKIP" : "bad"}">${esc(q.label)}</span>`;
+        : `<span class="b ${q.khz >= 20 ? "good" : q.khz >= 18 ? "SKIP" : "bad"}">${esc(q.label)}</span>`;
     }
     $("qstat").textContent = (j.running ? `Audio quality ${j.done}/${j.total}…` : "Audio quality done") + " ";
     if (!j.running) return;
@@ -353,8 +354,8 @@ async function checkDupes() {
 }
 const isDupe = r => !!(S.dupes && ((S.dupes.library[r.id] || []).length || (S.dupes.folder[r.id] || []).length));
 
-// Spotify length of the matching queue track under each file's length; red when it differs by more than 10 s
-const SP_DIFF = 10;
+// Spotify length of the matching queue track under each file's length; amber when it differs by more than 3 s, red by more than 10 s
+const SP_WARN = 3, SP_BAD = 10;
 async function spotifyLengths() {
   try {
     const st = await (await fetch("/api/queue/status")).json();
@@ -366,8 +367,8 @@ async function spotifyLengths() {
     for (const [id, m] of Object.entries(j.matches)) {
       const t = m.uri && byUri[m.uri], box = $("sl" + id), r = S.rows[+id];
       if (!t || !box) continue;
-      const diff = r.seconds ? Math.round(r.seconds - t.seconds) : 0, bad = Math.abs(diff) > SP_DIFF;
-      box.innerHTML = `<span class="${bad ? "b bad" : "muted"}" title="${esc((m.sure ? "" : "Probably: ") + t.artists.join(", ") + " – " + t.name + (bad ? ` · ${diff > 0 ? "+" : ""}${diff} s compared with Spotify: wrong version or cut?` : ""))}">${m.sure ? "" : "? "}Spotify ${mmss(t.seconds)}</span>`;
+      const diff = r.seconds ? Math.round(r.seconds - t.seconds) : 0, ad = Math.abs(diff), lvl = ad > SP_BAD ? "bad" : ad > SP_WARN ? "SKIP" : "";
+      box.innerHTML = `<span class="b sp ${lvl}" title="${esc((m.sure ? "" : "Probably: ") + t.artists.join(", ") + " – " + t.name + (lvl ? ` · ${diff > 0 ? "+" : ""}${diff} s compared with Spotify: wrong version or cut?` : ""))}">${lvl ? "⚠ " : ""}${m.sure ? "" : "? "}Spotify ${mmss(t.seconds)}</span>`;
     }
   } catch (e) { /* no Spotify: lengths just stay empty */ }
 }

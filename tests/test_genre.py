@@ -11,7 +11,7 @@ class FakeMB:
     genre_names = {"hip hop", "pop", "soul"}
     def __init__(self, recs, art=None): self.recs, self.art = recs, art or {}
     def search_recordings(self, a, t): return self.recs
-    def artist_genres(self, n): return self.art
+    def artist_genres(self, n, artist_id=""): return self.art
 
 
 def rec(title, artist_id, tags, score=100, artist="Eve"):
