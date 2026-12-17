@@ -48,31 +48,135 @@ CONTACT_FILE = ROOT / ".musicbrainz_contact"
 MAX_UPLOAD = 20 * 1024 * 1024
 MAX_GENRES = genre_tool.MAX_GENRES
 JOBS: dict[str, "Job"] = {}
+PAGE_SIZE = 100   # tracks read and analysed per page of a Music playlist
 JOBS_LOCK = threading.Lock()
 MUSIC_CACHE: dict = {}
-SUGG_LOCK = threading.Lock()
+COUNTS_FILE = ROOT / ".music_counts.json"   # playlist track counts, kept between runs (shown at once, refreshed in the background)
+
+
+def _counts_cache() -> dict:
+    if "counts" not in MUSIC_CACHE:
+        try:
+            MUSIC_CACHE["counts"] = {k: v for k, v in json.loads(COUNTS_FILE.read_text()).items() if isinstance(v, int)}
+        except (OSError, ValueError, AttributeError):
+            MUSIC_CACHE["counts"] = {}
+    return MUSIC_CACHE["counts"]
+
+
+def _save_counts() -> None:
+    try:
+        tmp = COUNTS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(_counts_cache())); tmp.replace(COUNTS_FILE)
+    except OSError:
+        pass   # only a cache
+SUGG_LOCK = threading.RLock()
+
+# ---- saved copies of what is slow to read from Music ----
+# Each is shown at once and checked again in the background; the page swaps in the fresh version as soon as it is there.
+TREE_FILE = ROOT / ".music_tree.json"             # folders + playlists
+PLAYLISTS_FILE = ROOT / ".music_playlists.json"   # playlist names
+SUGG_FILE = ROOT / ".music_index.json"            # which genres you keep in which playlists
+MEMBER_FILE = ROOT / ".music_membership.json"     # track id -> playlists holding it
+TREE_LOCK, TREE_BG, FILE_LOCK = threading.Lock(), threading.Lock(), threading.Lock()
+
+
+def _load_json(path: Path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _save_json(path: Path, obj) -> None:
+    try:
+        with FILE_LOCK:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(obj)); tmp.replace(path)
+    except OSError:
+        pass   # only a cache
+
+
+def refresh_tree() -> None:
+    """Read the playlist folders from Music (about 20 s) and save them. A changed tree makes the genre index stale."""
+    with TREE_LOCK:
+        new = playlist_suggest.mark_allowed(music_app.playlist_tree())
+        old = MUSIC_CACHE.get("tree")
+        changed = old is None or old["playlists"] != new
+        MUSIC_CACHE["tree"], MUSIC_CACHE["tree_fresh"] = {"playlists": new}, True
+        _save_json(TREE_FILE, new)
+    if changed and "sugg" in MUSIC_CACHE:
+        with SUGG_LOCK:
+            _sugg_start(MUSIC_CACHE["sugg"])
+
+
+def tree_now() -> dict:
+    """The tree to show: the saved copy at once (a background read then makes it fresh), or a blocking read the very first time."""
+    if "tree" not in MUSIC_CACHE:
+        saved = _load_json(TREE_FILE)
+        if isinstance(saved, list) and saved:
+            MUSIC_CACHE["tree"], MUSIC_CACHE["tree_fresh"] = {"playlists": saved}, False
+        else:
+            refresh_tree()
+    if not MUSIC_CACHE.get("tree_fresh") and TREE_BG.acquire(blocking=False):
+        def bg():
+            try:
+                refresh_tree()
+            except BaseException:
+                pass
+            finally:
+                TREE_BG.release()
+        threading.Thread(target=bg, daemon=True).start()
+    return {"playlists": MUSIC_CACHE["tree"]["playlists"], "fresh": bool(MUSIC_CACHE.get("tree_fresh"))}
+
+
+def _sugg_start(st: dict) -> None:
+    """Rebuild the genre index in the background (caller holds SUGG_LOCK). The old index stays usable until the new one is in."""
+    if st.get("building"):
+        return
+    st["building"], st["fresh"] = True, False
+    threading.Thread(target=build_suggest_index, args=(st,), daemon=True).start()
 
 
 def build_suggest_index(st: dict) -> None:
     try:
-        if "tree" not in MUSIC_CACHE:
-            MUSIC_CACHE["tree"] = {"playlists": playlist_suggest.mark_allowed(music_app.playlist_tree())}
+        if not MUSIC_CACHE.get("tree_fresh"):
+            refresh_tree()   # the playlists to learn from must be today's
         ids = [p["id"] for p in MUSIC_CACHE["tree"]["playlists"] if p.get("ok")]
-        st["index"] = playlist_suggest.build_index(music_app.playlist_genres(ids))
-        st["state"] = "ready"
+        idx = playlist_suggest.build_index(music_app.playlist_genres(ids))
+        st["index"], st["state"], st["error"], st["fresh"] = idx, "ready", "", True
+        _save_json(SUGG_FILE, idx)
     except BaseException as e:   # SystemExit comes from music_app on failure
-        st["error"], st["state"] = str(getattr(e, "code", None) or e)[:300], "error"
+        st["error"] = str(getattr(e, "code", None) or e)[:300]
+        if st.get("index") is None:
+            st["state"] = "error"
+    finally:
+        st["building"] = False
+
+
+def _member() -> dict:
+    if "member" not in MUSIC_CACHE:
+        d = _load_json(MEMBER_FILE)
+        MUSIC_CACHE["member"] = d if isinstance(d, dict) else {}
+    return MUSIC_CACHE["member"]
+
+
+def _member_set(pid: str, ids: list | None) -> None:
+    m = _member()
+    m.pop(pid, None)
+    if ids is not None:
+        m[pid] = ids
+    while len(m) > 30000:
+        m.pop(next(iter(m)))
+    if not MUSIC_CACHE.get("member_timer"):   # saved at most every few seconds
+        MUSIC_CACHE["member_timer"] = True
+        def save():
+            MUSIC_CACHE["member_timer"] = False
+            _save_json(MEMBER_FILE, dict(_member()))
+        threading.Timer(3, save).start()
+
+
 GENRE_ROWS: dict = {}  # last genre scan of the Music library (genre cleanup page)
 GENRES_PAGE = ROOT / "web" / "genres.html"
-
-
-def _hours(q: dict) -> float | None:
-    """'hours' query value -> positive number of hours, or None for no 'added' filter."""
-    try:
-        h = float(q.get("hours", ["0"])[0])
-    except ValueError:
-        return None
-    return h if h > 0 else None
 
 
 def apply_settings() -> None:
@@ -139,6 +243,9 @@ class Job:
         self.want_year, self.want_cleanup = opts["year"], opts["cleanup"]
         self.overwrite = opts["overwrite"]
         self.want_quality = opts["quality"]
+        self.src_total = self.src_loaded = 0   # Music source: tracks in the playlist / how many of them have been read so far
+        self.src_playlist = None
+        self.more_running, self.more_error = False, ""
         self.from_music = False      # entries came from the Music app: they carry a persistent ID (ratings, add to playlist)
         self.state = "running"       # running | ready | applying | done | error
         self.message = "Starting…"
@@ -163,7 +270,8 @@ class Job:
         d = {"id": self.id, "state": self.state, "message": self.message, "done": self.done,
              "total": self.total, "error": self.error, "backup_dir": self.backup_dir,
              "want": {"bpm": self.want_bpm, "genre": self.want_genre, "year": self.want_year, "cleanup": self.want_cleanup, "quality": self.want_quality, "length": True, "ytag": not self.want_year, "rating": self.from_music, "plist": self.from_music},
-             "max_genres": MAX_GENRES, "q_running": self.q_running, "q_done": self.q_done, "q_total": self.q_total}
+             "max_genres": MAX_GENRES, "src_total": self.src_total, "src_loaded": min(self.src_loaded, self.src_total),
+             "more_running": self.more_running, "more_error": self.more_error, "page_size": PAGE_SIZE, "q_running": self.q_running, "q_done": self.q_done, "q_total": self.q_total}
         if self.state in ("ready", "applying", "done") or (self.state == "running" and self.entries):
             d["rows"] = self.rows_json()   # while running: the track list with a live status per analysis
         return d
@@ -187,6 +295,7 @@ class Job:
             row["wait"] = wait
             if self.from_music and e.get("PersistentID"):
                 row["pid"], row["rating"], row["gtag"], row["btag"] = e["PersistentID"], e.get("Rating", 0), e.get("Genre", ""), e.get("Bpm", 0)
+            row["added"] = e.get("Added", "")
             row["quality"] = self.quality.get(i + 1)
             row["ext"], row["seconds"] = media_info(row["path"])
             if not self.want_year:   # no lookup: still show the year that is in the tag
@@ -218,13 +327,58 @@ class Job:
 # Background work
 # --------------------------------------------------------------------------
 
+def _analyse(job: Job, entries: list[dict], live: bool) -> tuple[list, list, list, list]:
+    """BPM / genre / year / cleanup plans for these entries. live: results appear in the job's own lists as they
+    arrive (the first page); otherwise they are returned and added to the job in one go (a "load more" page)."""
+    n = len(entries)
+    bpm, genre, year, clean = [], [], [], []
+    if live:
+        job.genre_rows, job.year_rows, job.clean_rows = genre, year, clean
+    if job.want_bpm:
+        job.progress(0, n, "Reading the Rekordbox library (from a temporary copy)…")
+        args = SimpleNamespace(overwrite=job.overwrite, round=False)
+        bpm = bpm_tool.plan(entries, args, lambda wanted: bpm_tool.load_from_master_db(bpm_tool.DEFAULT_DB, wanted))
+        if live:
+            job.bpm_rows = bpm
+    mb = genre_tool.MusicBrainz(CACHE, contact()) if (job.want_genre or job.want_year) else None
+    if job.want_genre:
+        genre_tool.plan(entries, mb, progress=lambda d, t, m: job.progress(d, t, f"Looking up genres: {m}"), out=genre)
+    if job.want_year:
+        year_tool.plan(entries, bpm or None, mb, progress=lambda d, t, m: job.progress(d, t, f"Looking up years: {m}"), out=year)
+    if job.want_cleanup:
+        cleanup_tool.plan(entries, progress=lambda d, t, m: job.progress(d, t, f"Checking tags: {m}"), out=clean)
+    return bpm, genre, year, clean
+
+
+def run_more(job: Job) -> None:
+    """Background: read, analyse and append the next page of the playlist. The page appears all at once when it is ready."""
+    try:
+        job.more_running, job.more_error = True, ""
+        job.progress(0, 0, "Reading the next tracks from the Music app…")
+        items, total = music_app.read_page(job.src_playlist, job.src_loaded, PAGE_SIZE)
+        job.src_total = total
+        start = len(job.entries)
+        bpm, genre, year, clean = _analyse(job, items, live=False)
+        job.bpm_rows.extend(bpm); job.genre_rows.extend(genre); job.year_rows.extend(year); job.clean_rows.extend(clean)
+        job.entries.extend(items)   # last: the page's rows only show once all their results are in place
+        job.src_loaded += PAGE_SIZE
+        if job.want_quality:
+            run_quality(job, start)
+    except SystemExit as e:
+        job.more_error = str(e.code)
+    except Exception as e:
+        job.more_error = f"{type(e).__name__}: {e}"
+    finally:
+        job.more_running = False
+
+
 def run_preview(job: Job, upload: bytes | None, playlist_id: str | None,
                 music: dict | None = None) -> None:
     try:
         if music is not None:
             job.progress(0, 0, "Reading tracks from the Music app…")
-            job.entries = music_app.entries(music["playlist"], music["hours"])
-            job.from_music = True
+            job.entries, job.src_total = music_app.read_page(music["playlist"], 0, music["limit"])
+            job.src_loaded, job.src_playlist, job.from_music = music["limit"], music["playlist"], True
             if not job.entries:
                 raise ValueError("no tracks with a file on this Mac match (check the playlist and the 'added' filter)")
         elif playlist_id:
@@ -238,22 +392,7 @@ def run_preview(job: Job, upload: bytes | None, playlist_id: str | None,
                 p.write_bytes(upload or b"")
                 _, job.entries = bpm_tool.parse_playlist(p)
         n = len(job.entries)
-        if job.want_bpm:
-            job.progress(0, n, "Reading the Rekordbox library (from a temporary copy)…")
-            args = SimpleNamespace(overwrite=job.overwrite, round=False)
-            job.bpm_rows = bpm_tool.plan(job.entries, args,
-                                         lambda wanted: bpm_tool.load_from_master_db(bpm_tool.DEFAULT_DB, wanted))
-        mb = genre_tool.MusicBrainz(CACHE, contact()) if (job.want_genre or job.want_year) else None
-        if job.want_genre:
-            job.genre_rows = []
-            genre_tool.plan(job.entries, mb, progress=lambda d, t, m: job.progress(d, t, f"Looking up genres: {m}"), out=job.genre_rows)
-        if job.want_year:
-            job.year_rows = []
-            year_tool.plan(job.entries, job.bpm_rows or None, mb,
-                           progress=lambda d, t, m: job.progress(d, t, f"Looking up years: {m}"), out=job.year_rows)
-        if job.want_cleanup:
-            job.clean_rows = []
-            cleanup_tool.plan(job.entries, progress=lambda d, t, m: job.progress(d, t, f"Checking tags: {m}"), out=job.clean_rows)
+        _analyse(job, job.entries, live=True)
         job.progress(n, n, "Preview ready")
         job.state = "ready"
         if job.want_quality:
@@ -264,11 +403,13 @@ def run_preview(job: Job, upload: bytes | None, playlist_id: str | None,
         job.error, job.state = f"{type(e).__name__}: {e}", "error"
 
 
-def run_quality(job: Job) -> None:
+def run_quality(job: Job, first: int = 0) -> None:
     """Background: measure each track's frequency cutoff (read-only) while the user reviews the preview."""
     try:
         paths = {}
         for i, e in enumerate(job.entries, 1):
+            if i <= first:
+                continue
             p = bpm_tool.resolve_location(e.get("Location", ""))
             if p and Path(p).is_file():
                 paths[i] = p
@@ -466,45 +607,70 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, genre_clean.scan(GENRE_ROWS["rows"], official))
             except SystemExit as e:
                 return self._json(500, {"error": str(e.code)})
-        if u.path == "/api/music/tree":  # folders + playlists; slow the first time (~20 s), then cached
+        if u.path == "/api/music/tree":  # folders + playlists: the saved copy at once ("fresh": false), the page asks again until it is fresh
             try:
-                if parse_qs(u.query).get("refresh") or "tree" not in MUSIC_CACHE:
-                    MUSIC_CACHE["tree"] = {"playlists": playlist_suggest.mark_allowed(music_app.playlist_tree())}
-                    MUSIC_CACHE.pop("sugg", None)
-                return self._json(200, MUSIC_CACHE["tree"])
+                if parse_qs(u.query).get("refresh"):
+                    refresh_tree()
+                return self._json(200, tree_now())
             except Exception as e:
                 return self._json(500, {"error": str(e)[:300]})
-        if u.path == "/api/music/suggest-index":  # learns which genres you keep in which playlists (about a minute, once); the page polls this
+        if u.path == "/api/music/suggest-index":  # learns which genres you keep in which playlists; the saved index is usable at once, "fresh" says it is up to date
             with SUGG_LOCK:
                 st = MUSIC_CACHE.get("sugg")
-                if st is None or (parse_qs(u.query).get("refresh") and st["state"] != "building"):
-                    st = MUSIC_CACHE["sugg"] = {"state": "building", "index": None, "error": ""}
-                    threading.Thread(target=build_suggest_index, args=(st,), daemon=True).start()
-            return self._json(200, {"state": st["state"], "error": st["error"]})
+                if st is None:
+                    saved = _load_json(SUGG_FILE)
+                    ok = isinstance(saved, dict) and "pl" in saved and "lib" in saved
+                    st = MUSIC_CACHE["sugg"] = {"state": "ready" if ok else "building", "index": saved if ok else None, "error": "", "fresh": False, "building": False}
+                    _sugg_start(st)
+                elif parse_qs(u.query).get("refresh"):
+                    _sugg_start(st)
+            return self._json(200, {"state": st["state"], "error": st["error"], "fresh": st["fresh"]})
         if u.path == "/api/wikipedia/genre":  # one click = one lookup; only the artist and title go to Wikipedia
             q = parse_qs(u.query)
             try:
                 return self._json(200, wikipedia_genre.lookup(q.get("artist", [""])[0], q.get("title", [""])[0]))
             except Exception as e:
                 return self._json(502, {"error": str(e)[:300]})
+        if u.path == "/api/music/membership-cache":  # ?pids=a,b,c: what was read last time (shown at once, then read again)
+            pids = [i for i in parse_qs(u.query).get("pids", [""])[0].split(",") if i]
+            m = _member()
+            return self._json(200, {"ids": {i: m[i] for i in pids if i in m}})
         if u.path == "/api/music/membership":  # which playlists already hold this track
             try:
-                return self._json(200, {"ids": music_app.track_playlists(parse_qs(u.query).get("track", [""])[0])})
+                pid = parse_qs(u.query).get("track", [""])[0]
+                ids = music_app.track_playlists(pid)
+                _member_set(pid, ids)
+                return self._json(200, {"ids": ids})
             except Exception as e:
                 return self._json(500, {"error": str(e)[:300]})
         if u.path == "/api/music/playlists":  # cached: reading ~1500 playlists takes about half a minute
             q = parse_qs(u.query)
             try:
+                if q.get("cached"):   # the names saved last time, no read from Music
+                    saved = _load_json(PLAYLISTS_FILE)
+                    return self._json(200, saved if isinstance(saved, dict) and "playlists" in saved else {"playlists": []})
                 if q.get("refresh") or "music" not in MUSIC_CACHE:
                     MUSIC_CACHE["music"] = music_app.list_playlists()
+                    _save_json(PLAYLISTS_FILE, MUSIC_CACHE["music"])
                 return self._json(200, MUSIC_CACHE["music"])
             except SystemExit as e:
                 return self._json(500, {"error": str(e.code)})
-        if u.path == "/api/music/count":
+        if u.path == "/api/music/counts":  # ?ids=a,b,c ("ALL" = whole library); cached, a few playlists per call
             q = parse_qs(u.query)
+            ids = [i for i in q.get("ids", [""])[0].split(",") if i]
+            cache = _counts_cache()
+            if q.get("cached"):   # whatever was saved last time, no read from Music
+                return self._json(200, {"counts": dict(cache)})
             try:
-                n = len(music_app.entries(q.get("playlist", [""])[0] or None, _hours(q)))
-                return self._json(200, {"count": n})
+                todo = [("" if i == "ALL" else i) for i in ids if i not in cache and not (i == "ALL" and "ALL" in cache)]
+                if q.get("refresh"):
+                    todo = [("" if i == "ALL" else i) for i in ids]
+                if todo:
+                    for k, v in music_app.playlist_counts(todo).items():
+                        if v is not None:
+                            cache["ALL" if k == "" else k] = v
+                    _save_counts()
+                return self._json(200, {"counts": {i: cache.get(i) for i in ids}})
             except SystemExit as e:
                 return self._json(500, {"error": str(e.code)})
         if u.path == "/api/genres":  # official MusicBrainz genre names, for the "add genre" box
@@ -606,6 +772,7 @@ class Handler(BaseHTTPRequestHandler):
                 d = json.loads(body or b"{}")
                 if u.path.endswith("rating"):
                     return self._json(200, {"rating": music_app.set_rating(str(d["track"]), d["stars"])})
+                _member_set(str(d["track"]), None)   # the saved list is outdated now
                 if u.path.endswith("removefromplaylist"):
                     return self._json(200, {"status": music_app.remove_from_playlist(str(d["track"]), str(d["playlist"]))})
                 return self._json(200, {"status": music_app.add_to_playlist(str(d["track"]), str(d["playlist"]))})
@@ -620,12 +787,22 @@ class Handler(BaseHTTPRequestHandler):
             if not (opts["bpm"] or opts["genre"] or opts["year"] or opts["cleanup"]):
                 return self._json(400, {"error": "choose at least one thing to tag"})
             playlist_id = q.get("playlist", [""])[0] or None
-            music = {"playlist": q.get("mplaylist", [""])[0] or None, "hours": _hours(q)} if q.get("source") == ["music"] else None
+            music = {"playlist": q.get("mplaylist", [""])[0] or None, "limit": PAGE_SIZE} if q.get("source") == ["music"] else None
             job = Job(q.get("name", ["playlist.txt"])[0], opts)
             with JOBS_LOCK:
                 JOBS[job.id] = job
             threading.Thread(target=run_preview, args=(job, body, playlist_id, music), daemon=True).start()
             return self._json(200, {"id": job.id})
+        if u.path == "/api/more":  # load the next page of the playlist into a finished preview
+            job = JOBS.get(q.get("id", [""])[0])
+            if not job or not job.from_music:
+                return self._json(404, {"error": "unknown job"})
+            with job.lock:
+                if job.state != "ready" or job.more_running or job.src_loaded >= job.src_total:
+                    return self._json(409, {"error": "nothing more to load right now"})
+                job.more_running = True
+            threading.Thread(target=run_more, args=(job,), daemon=True).start()
+            return self._json(200, {"ok": True})
         if u.path == "/api/apply":
             job = JOBS.get(q.get("id", [""])[0])
             if not job:

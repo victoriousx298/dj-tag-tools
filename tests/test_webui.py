@@ -75,20 +75,43 @@ class WebUiTests(unittest.TestCase):
                 {"Name": "week", "Added": "2026-12-05T10:00:00.000Z"}, {"Name": "nodate", "Added": ""}]
         self.assertEqual([r["Name"] for r in music_app.filter_added(rows, 24, now)], ["new"])
         self.assertEqual([r["Name"] for r in music_app.filter_added(rows, 168, now)], ["new", "week"])
-        self.assertEqual(music_app.filter_added(rows, None, now), rows)
+        self.assertEqual(sorted(r["Name"] for r in music_app.filter_added(rows, None, now)), sorted(r["Name"] for r in rows))
+        self.assertEqual(music_app.filter_added(rows, None, now), sorted(rows, key=lambda e: e.get("Added") or "", reverse=True))
 
     def test_music_preview_uses_music_app(self):
         import time
         from unittest import mock
-        with mock.patch.object(webui.music_app, "entries", return_value=[]) as m:
-            s, b = self.req("POST", "/api/preview?bpm=1&source=music&hours=24&mplaylist=ABC", {"X-DJ-Tools": "1"}, b"")
+        with mock.patch.object(webui.music_app, "read_page", return_value=([], 0)) as m:
+            s, b = self.req("POST", "/api/preview?bpm=1&source=music&mplaylist=ABC", {"X-DJ-Tools": "1"}, b"")
             jid = json.loads(b)["id"]
             for _ in range(50):
                 j = json.loads(self.req("GET", "/api/job?id=" + jid)[1])
                 if j["state"] != "running": break
                 time.sleep(0.1)
-        m.assert_called_once_with("ABC", 24.0)
+        m.assert_called_once_with("ABC", 0, 100)
         self.assertEqual(j["state"], "error"); self.assertIn("no tracks", j["error"])
+
+    def test_music_pages_load_more(self):
+        import time
+        from unittest import mock
+        def entry(n): return {"Name": f"t{n}", "Artist": "a", "Location": "", "Added": f"2026-01-{n:02d}T00:00:00Z", "PersistentID": f"P{n}"}
+        pages = {0: ([entry(3), entry(2)], 3), 2: ([entry(1)], 3)}
+        with mock.patch.object(webui.music_app, "read_page", side_effect=lambda pl, off, lim: pages[off]), mock.patch.object(webui, "PAGE_SIZE", 100):
+            s, b = self.req("POST", "/api/preview?cleanup=1&source=music&mplaylist=ABC", {"X-DJ-Tools": "1"}, b"")
+            jid = json.loads(b)["id"]
+            def wait(cond):
+                for _ in range(100):
+                    j = json.loads(self.req("GET", "/api/job?id=" + jid)[1])
+                    if cond(j): return j
+                    time.sleep(0.1)
+                return j
+            j = wait(lambda j: j["state"] != "running")
+            self.assertEqual((j["state"], len(j["rows"]), j["src_total"], j["src_loaded"]), ("ready", 2, 3, 3))   # the page is clamped to the playlist size
+            webui.JOBS[jid].src_loaded = 2   # pretend the first page was shorter than the playlist
+            self.assertEqual(self.req("POST", "/api/more?id=" + jid, {"X-DJ-Tools": "1"}, b"")[0], 200)
+            j = wait(lambda j: not j["more_running"] and len(j["rows"]) == 3)
+            self.assertEqual([r["index"] for r in j["rows"]], [1, 2, 3])
+            self.assertEqual(self.req("POST", "/api/more?id=" + jid, {"X-DJ-Tools": "1"}, b"")[0], 409)
 
     def test_genre_cleanup_logic(self):
         import genre_clean

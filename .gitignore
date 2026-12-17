@@ -10,3 +10,8 @@ backups/
 /settings.json
 settings.json.tmp
 .DS_Store
+.music_counts.json
+.music_tree.json
+.music_playlists.json
+.music_index.json
+.music_membership.json

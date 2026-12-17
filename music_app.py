@@ -27,6 +27,35 @@ function run(argv) {
       out.push({id: ids[i], name: names[i], add: !smart[i] && kind[i] === "none"});
     return JSON.stringify({playlists: out});
   }
+  if (mode === "counts") {  // argv[1] = JSON list of playlist ids ("" = whole library) -> {id: track count}
+    const want = JSON.parse(argv[1]), up = m.userPlaylists, uid = up.persistentID(), pos = {}, out = {};
+    for (let i = 0; i < uid.length; i++) pos[uid[i]] = i;
+    for (const id of want) {
+      try { out[id] = id === "" ? m.libraryPlaylists[0].tracks.length : (pos[id] !== undefined ? up[pos[id]].tracks.length : 0); } catch (e) { out[id] = null; }
+    }
+    return JSON.stringify(out);
+  }
+  if (mode === "page") {  // argv[1] = playlist id or "" (library), argv[2] = offset, argv[3] = limit: newest-added tracks first
+    let tr;
+    if (argv[1]) {
+      const hit = m.playlists.whose({persistentID: argv[1]});
+      if (!hit.length) throw new Error("playlist not found in Music");
+      tr = hit[0].tracks;
+    } else tr = m.libraryPlaylists[0].tracks;
+    // every property except the file location is read for the whole playlist in one go (fast); the location is slow, so only for the page
+    const da = tr.dateAdded(), n = da.length, idx = [];
+    for (let i = 0; i < n; i++) idx.push(i);
+    const ts = d => d ? d.getTime() : 0;
+    idx.sort((a, b) => ts(da[b]) - ts(da[a]) || a - b);
+    const off = parseInt(argv[2] || "0", 10), lim = parseInt(argv[3] || "100", 10);
+    const nm = tr.name(), ar = tr.artist(), pid = tr.persistentID(), rt = tr.rating(), gn = tr.genre(), bp = tr.bpm(), items = [];
+    for (const i of idx.slice(off, off + lim)) {
+      const lo = tr[i].location();
+      items.push({Name: nm[i] || "", Artist: ar[i] || "", Location: lo ? String(lo) : "", Added: da[i] ? da[i].toISOString() : "",
+                  PersistentID: pid[i], Rating: rt[i] || 0, Genre: gn[i] || "", Bpm: bp[i] || 0});
+    }
+    return JSON.stringify({total: n, items: items});
+  }
   if (mode === "tree") {  // every playlist and folder with its parent folder (about 10 ms per item, so ~20 s once)
     const pl = m.playlists, cls = pl.class().map(String), ids = pl.persistentID(), names = pl.name();
     const up = m.userPlaylists, uid = up.persistentID(), usm = up.smart(), ukd = up.specialKind(), info = {};   // folders have no "smart"/"specialKind"
@@ -143,6 +172,18 @@ def list_playlists() -> dict:
     return d
 
 
+def playlist_counts(ids: list[str]) -> dict[str, int | None]:
+    """Track count per playlist id ("" = the whole library); None when Music would not say."""
+    return _osa("counts", json.dumps(ids))
+
+
+def read_page(playlist_id: str | None, offset: int = 0, limit: int = 100) -> tuple[list[dict], int]:
+    """One page of a playlist (or the library), newest added first: (tracks with a file on this Mac, tracks in the playlist).
+    Always read from Music, nothing is kept between calls, so the page is never outdated."""
+    d = _osa("page", playlist_id or "", str(offset), str(limit), timeout=600)
+    return [t for t in d["items"] if t["Location"]], d["total"]
+
+
 def read_tracks(playlist_id: str | None = None, hours: float | None = None) -> list[dict[str, str]]:
     """Tracks of a playlist (or the library when no id), optionally only those added in the last
     `hours` (filtered inside Music, so a "last 7 days" read never touches the rest of the library).
@@ -151,9 +192,9 @@ def read_tracks(playlist_id: str | None = None, hours: float | None = None) -> l
 
 
 def filter_added(entries: list[dict], hours: float | None, now: datetime | None = None) -> list[dict]:
-    """Keep entries added within the last `hours`; newest first. No filter = unchanged order."""
+    """Keep entries added within the last `hours`. Always newest first (entries without a date last)."""
     if not hours:
-        return entries
+        return sorted(entries, key=lambda e: e.get("Added") or "", reverse=True)
     cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=hours)
     keep = [e for e in entries if e.get("Added") and
             datetime.fromisoformat(e["Added"].replace("Z", "+00:00")) >= cutoff]

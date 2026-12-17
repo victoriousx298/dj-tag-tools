@@ -139,13 +139,8 @@
       <input type="search" id="mFilter" placeholder="Find a playlist" style="width:170px">
       <select id="mSelect"><option value="">Loading playlists…</option></select>
       <button id="mReload">Refresh</button>
-      <select id="mHours" title="Only tracks added to your Music library within this time">
-        <option value="24">Added in the last 24 hours</option>
-        <option value="168" selected>Added in the last 7 days</option><option value="720">Added in the last 30 days</option>
-        <option value="2160">Added in the last 90 days</option><option value="0">Added: any time</option>
-      </select>
       <span class="muted" id="mCount"></span>
-      <p class="muted" style="margin:8px 0 0">Read straight from the Music app (read-only). By default only tracks added in the last 7 days are read; a playlist or a longer range is read only when you pick it and run. The first time, macOS asks whether this tool may control Music. Tracks without a file on this Mac are skipped.</p>
+      <p class="muted" style="margin:8px 0 0">Read straight from the Music app (read-only). Pick a playlist (or the whole library) and run: the 100 most recently added tracks are read and analysed, and a button below the table loads 100 more. Sorting and filtering (added in the last x days, missing BPM, genre or playlist) are above the table. The first time, macOS asks whether this tool may control Music. Tracks without a file on this Mac are skipped.</p>
     </div>
     <div id="paneRb" class="hidden">
       <select id="rbSelect"><option value="">Loading playlists…</option></select>
@@ -190,11 +185,22 @@
       <p class="legend" id="legend"></p>
       <div class="tools">
         <input type="search" id="search" placeholder="Filter by artist, title or genre">
+        <label class="muted">Order <select id="sortBy">
+          <option value="added">Date added (newest first)</option><option value="title">Track name</option><option value="artist">Artist name</option><option value="bpm">BPM</option></select></label>
+        <label class="muted">Added <select id="fAdded">
+          <option value="0">any time</option><option value="24">in the last 24 hours</option><option value="168">in the last 7 days</option>
+          <option value="720">in the last 30 days</option><option value="2160">in the last 90 days</option></select></label>
+        <label class="muted">Show <select id="fShow">
+          <option value="">all tracks</option><option value="bpm">missing BPM</option><option value="genre">missing genre</option>
+          <option value="playlist">missing playlist</option><option value="rating">missing rating</option></select></label>
         <label id="hideDoneL" class="hidden" title="Hide tracks that have a rating of at least 1 star, a BPM, at least 1 genre and at least 1 playlist"><input type="checkbox" id="hideDone"> Hide complete tracks</label>
         <button id="csv">Download CSV</button>
-        <span class="muted" id="qNote"></span>
+        <span class="muted" id="qNote"></span> <span class="muted" id="cacheNote"></span>
       </div>
       <table><thead><tr><th>#</th><th>Track</th><th data-col="quality" title="Frequency cutoff of the audio, like read from a Spek spectrogram. Low = poor-quality source.">Quality</th><th data-col="rating" class="fit" title="Your star rating in the Music app. Click a star (left half = half star); click the same star again to clear.">Rating</th><th data-col="plist" style="min-width:420px">Playlists<span class="muted" id="sugState" style="font-weight:400;text-transform:none;letter-spacing:0"></span></th><th data-col="bpm" class="fit">BPM</th><th data-col="year">Year</th><th data-col="genre">Genres</th><th data-col="cleanup">Cleanup</th></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+    <div id="moreBar" class="hidden" style="margin:10px 0 70px">
+      <span class="muted" id="moreText" style="margin-right:12px"></span><button id="moreBtn">Load 100 more</button>
     </div>
     <div class="apply" id="applyBar"><span id="applyText"></span><label class="bk" title="Copy every changed MP3 into the backups folder before it is written. Off by default."><input type="checkbox" id="bk"> add backup</label><button class="primary" id="apply">Write changes</button></div>
   </div>
@@ -227,39 +233,50 @@ function setSource(s) {
   $("paneFile").classList.toggle("hidden", s !== "file"); $("paneRb").classList.toggle("hidden", s !== "rb"); $("paneMusic").classList.toggle("hidden", s !== "music");
   if (s === "rb" && !$("rbSelect").dataset.loaded) loadPlaylists();
   if (s === "music" && !$("mSelect").dataset.loaded) loadMusic(false);
+  if (s === "music") loadTree().catch(() => {});
   updateRun();
 }
 $("tabFile").onclick = () => setSource("file"); $("tabRb").onclick = () => setSource("rb"); $("tabMusic").onclick = () => setSource("music");
 async function loadMusic(refresh) {
-  const sel = $("mSelect"); sel.replaceChildren(el("option", {value: ""}, "Reading playlist names…")); $("mCount").textContent = "";
+  const sel = $("mSelect"); $("mCount").textContent = "";
+  if (!refresh) try {   // the names saved last time show at once, the list is then read again
+    const c = await (await fetch("/api/music/playlists?cached=1")).json();
+    if (c.playlists && c.playlists.length) { mPlaylists = c.playlists; fillMusic(); updateRun(); loadCounts(); loadTree().catch(() => {}); }
+  } catch (e) {}
+  if (!mPlaylists.length) sel.replaceChildren(el("option", {value: ""}, "Reading playlist names…"));
   try {
     const r = await fetch("/api/music/playlists" + (refresh ? "?refresh=1" : "")); const j = await r.json(); if (!r.ok) throw new Error(j.error);
-    mPlaylists = j.playlists; $("mFilter").value = ""; fillMusic(); sel.dataset.loaded = "1"; updateRun(); musicCount();
+    mPlaylists = j.playlists; fillMusic(); sel.dataset.loaded = "1"; updateRun(); musicCount(); loadCounts();
   } catch (e) { sel.replaceChildren(el("option", {value: ""}, "Could not read the Music app")); showError(e.message); }
 }
 let mPlaylists = [];
+const mCounts = {};   // playlist id -> track count (filled in the background)
+const cntLabel = id => mCounts[id] != null ? `  (${mCounts[id]})` : "";
+let countsRun = 0;
+async function loadCounts() {   // the saved counts show at once; then every count is re-read in the background (40 per request) and saved
+  const run = ++countsRun, ids = ["ALL", ...mPlaylists.map(p => p.id)], redraw = () => { const sel = $("mSelect"), keep = sel.value; fillMusic(); sel.value = keep; musicCount(); };
+  try { const r = await fetch("/api/music/counts?cached=1"); const j = await r.json(); if (r.ok) { Object.assign(mCounts, j.counts); redraw(); } } catch (e) {}
+  for (let i = 0; i < ids.length && run === countsRun; i += 40) {
+    try {
+      const r = await fetch("/api/music/counts?refresh=1&ids=" + ids.slice(i, i + 40).join(",")); const j = await r.json(); if (!r.ok) throw new Error(j.error);
+      for (const [k, v] of Object.entries(j.counts)) if (v != null) mCounts[k] = v;
+    } catch (e) { return; }
+    redraw();
+  }
+}
 function fillMusic() {
   const sel = $("mSelect"), keep = sel.value, f = $("mFilter").value.trim().toLowerCase();
-  sel.replaceChildren(el("option", {value: "ALL", "data-name": "Music library"}, "Whole library (use with a time range)"),
-    ...mPlaylists.filter(p => !f || p.name.toLowerCase().includes(f)).map(p => el("option", {value: p.id, "data-name": p.name}, p.name)));
+  sel.replaceChildren(el("option", {value: "ALL", "data-name": "Music library"}, "Whole library"),
+    ...mPlaylists.filter(p => !f || p.name.toLowerCase().includes(f)).map(p => el("option", {value: p.id, "data-name": p.name}, p.name + cntLabel(p.id))));
+  const all = sel.options[0]; all.textContent = "Whole library" + cntLabel("ALL");
   if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
 }
 $("mFilter").oninput = () => { fillMusic(); updateRun(); musicCount(); };
-let mTimer;
 function musicCount() {
-  clearTimeout(mTimer); $("mCount").textContent = "";
-  if (!$("mSelect").value) return;
-  if ($("mSelect").value === "ALL" && $("mHours").value === "0") { $("mCount").textContent = "the whole library is read when you run"; return; }
-  mTimer = setTimeout(async () => {
-    $("mCount").textContent = "counting…";
-    try {
-      const q = new URLSearchParams({playlist: $("mSelect").value === "ALL" ? "" : $("mSelect").value, hours: $("mHours").value});
-      const r = await fetch("/api/music/count?" + q); const j = await r.json(); if (!r.ok) throw new Error(j.error);
-      $("mCount").textContent = `${j.count} matching tracks`;
-    } catch (e) { $("mCount").textContent = ""; showError(e.message); }
-  }, 300);
+  const v = $("mSelect").value;
+  $("mCount").textContent = v && mCounts[v] != null ? `${mCounts[v]} tracks, the 100 most recently added are read first` : "";
 }
-$("mReload").onclick = () => loadMusic(true); $("mSelect").onchange = () => { updateRun(); musicCount(); }; $("mHours").onchange = musicCount;
+$("mReload").onclick = () => loadMusic(true); $("mSelect").onchange = () => { updateRun(); musicCount(); };
 async function loadPlaylists() {
   const sel = $("rbSelect"); sel.replaceChildren(el("option", {value: ""}, "Loading playlists…"));
   try {
@@ -304,7 +321,7 @@ $("run").onclick = async () => {
                                  overwrite: +($("optBpm").checked && $("optOverwrite").checked),
                                  name: source === "file" ? file.name : source === "music" ? ($("mSelect").selectedOptions[0].dataset.name || "music") : (opt.dataset.name || "rekordbox")});
   if (source === "rb") q.set("playlist", $("rbSelect").value);
-  if (source === "music") { q.set("source", "music"); q.set("hours", $("mHours").value); if ($("mSelect").value !== "ALL") q.set("mplaylist", $("mSelect").value); }
+  if (source === "music") { q.set("source", "music"); if ($("mSelect").value !== "ALL") q.set("mplaylist", $("mSelect").value); }
   try {
     const r = await fetch("/api/preview?" + q, {method: "POST", headers: H, body: source === "file" ? await file.arrayBuffer() : new ArrayBuffer(0)});
     const j = await r.json(); if (!r.ok) throw new Error(j.error);
@@ -312,25 +329,57 @@ $("run").onclick = async () => {
   } catch (e) { showError(e.message); updateRun(); $("progress").classList.add("hidden"); }
 };
 
+// every poll returns fresh row objects: carry over what the page added itself (playlist membership, suggestions, ...) so it is not fetched again
+function keepClient(prev, j) {
+  if (!prev || !prev.rows) return;
+  const old = new Map(prev.rows.map(r => [r.index, r]));
+  for (const r of j.rows) { const o = old.get(r.index); if (o) for (const k of Object.keys(o)) if (!(k in r)) r[k] = o[k]; }
+}
+const liveSig = r => JSON.stringify([r.wait, !!r.bpm, !!r.year, !!r.genre, !!r.cleanup]);
+function liveUpdate(j) {
+  const prev = data, same = prev && prev.state === "running" && prev.rows.length === j.rows.length && S.liveJob === job;
+  keepClient(prev, j); data = j;
+  if (!same) { S.liveJob = job; initSelections(); render(); return; }   // first view of this run: full draw once
+  const old = new Map(prev.rows.map(r => [r.index, liveSig(r)]));
+  const memTds = [], W = j.want;
+  for (const r of j.rows) {
+    if (old.get(r.index) === liveSig(r)) continue;
+    initRow(r);
+    const tr = $("rows").querySelector(`tr[data-row="${r.index}"]`);
+    if (tr) { const nt = buildRow(r, W, true, memTds); if (nt) tr.replaceWith(nt); }
+  }
+  S.base = sig();
+  if (memTds.length) queueMembership(memTds, true);
+  renderChips(); updateQuality(); markPlaying();
+}
+let pollT;
 async function poll() {
+  clearTimeout(pollT);
   const j = await (await fetch("/api/job?id=" + job)).json();
   $("progressText").textContent = j.message + (j.total ? ` (${j.done}/${j.total})` : "");
   $("barFill").style.width = j.total ? (100 * j.done / j.total) + "%" : "5%";
   if (j.state === "error") { showError(j.error); updateRun(); $("progress").classList.add("hidden"); return; }
   if (j.state === "running" && j.rows) {   // live view: the track list is shown while the analysis runs, each cell updates as its result arrives
-    data = j; initSelections(); render(); $("progress").classList.remove("hidden");   // locked view: defaults are rebuilt from the results so far
+    liveUpdate(j); $("progress").classList.remove("hidden");   // locked view: only rows whose results just arrived are redrawn, the rest of the table stays untouched
   }
   if (["ready", "applying", "done"].includes(j.state)) {
-    const prev = data, first = !S.inited; data = j; if (first) { initSelections(); S.inited = true; }
-    if (first || !prev || prev.state !== j.state || j.state === "applying") render(); else updateQuality();   // no re-render: it would wipe typing in the genre boxes
-    if (j.state !== "applying") { updateRun(); $("progress").classList.add("hidden"); if (!j.q_running) { updateQuality(); return; } }
+    const prev = data, first = !S.inited; keepClient(prev, j); data = j; if (first) { initSelections(); S.inited = true; }
+    if (first || !prev || prev.state !== j.state || j.state === "applying") render();
+    else if (j.rows.length > prev.rows.length) appendRows(prev, j);   // "load more": only the new rows are added
+    else { updateQuality(); updateMore(); }   // no re-render: it would wipe typing in the genre boxes
+    if (j.more_error && !S.moreErr) { S.moreErr = j.more_error; showError(j.more_error); }
+    if (j.state !== "applying") { updateRun(); $("progress").classList.add("hidden"); if (!j.q_running && !j.more_running) { updateQuality(); return; } }
   }
-  setTimeout(poll, j.state === "applying" ? 500 : j.q_running ? 1500 : 800);
+  pollT = setTimeout(poll, j.state === "applying" ? 500 : j.q_running ? 1500 : 800);
 }
 
 /* ---- selections ---- */
 function initSelections() {
-  for (const r of data.rows) {
+  for (const r of data.rows) initRow(r);
+  S.base = sig();
+}
+function initRow(r) {
+  {
     if (r.bpm && r.bpm.action === "UPDATE") S.bpm.add(r.index);
     if (r.year && r.year.action === "WRITE") S.year.add(r.index);
     if (r.cleanup && r.cleanup.changes.length) S.cleanup[r.index] = new Set(r.cleanup.changes.map(c => c.field));
@@ -343,7 +392,6 @@ function initSelections() {
       S.cards[r.index] = [...r.genre.high.map(g => ({name: g.genre, kind: "high", votes: g.votes, on: true})),
                           ...r.genre.medium.map(g => ({name: g.genre, kind: "medium", votes: g.votes, on: g.on}))];
   }
-  S.base = sig();
 }
 // what the user could lose: a signature of every selection / edit, compared with the state right after the preview was built
 function sig() {
@@ -358,6 +406,76 @@ function render() {
   const rows = data.rows, W = data.want, locked = data.state !== "ready", memTds = [];
   $("hideDoneL").classList.toggle("hidden", !W.rating);
   document.querySelectorAll("th[data-col]").forEach(th => th.classList.toggle("hidden", !(W[th.dataset.col] || (th.dataset.col === "year" && W.ytag))));
+  renderChips();
+  const needle = $("search").value.trim().toLowerCase(), body = $("rows"); body.replaceChildren();
+  visible = [];
+  for (const r of sortedRows(rows)) {
+    if (W.rating && doneSnap && doneSnap.has(r.index)) continue;
+    if (!passes(r, needle)) continue;
+    const tr = buildRow(r, W, locked, memTds); visible.push(...(r.path ? [r.index] : []));
+    body.append(tr);
+  }
+  if (!body.children.length) body.append(el("tr", {}, el("td", {colSpan: 10, class: "muted"}, "Nothing to show with these filters.")));
+  markPlaying();
+  updateApply();
+  updateQuality();
+  updateMore();
+  if (memTds.length) queueMembership(memTds);
+  if (W.rating) loadSuggestions(data.rows);
+  if (data.state === "ready" && warmedJob !== job) { warmedJob = job; lastK = null; Waveform.prefetch(playList().slice(0, 5).map(n => `/api/waveform?id=${job}&row=${n}`)); }   // first 5 tracks, in the background
+}
+/* ---- order, filters and paging ---- */
+const bpmOf = r => r.pid ? +r.btag || 0 : (r.bpm && parseFloat(r.bpm.rb || r.bpm.existing)) || 0;
+function sortedRows(rows) {
+  const k = $("sortBy").value, a = rows.slice(), txt = f => (x, y) => (f(x) || "").localeCompare(f(y) || "", undefined, {sensitivity: "base"}) || x.index - y.index;
+  if (k === "title") a.sort(txt(r => r.title)); else if (k === "artist") a.sort(txt(r => r.artist));
+  else if (k === "bpm") a.sort((x, y) => (bpmOf(x) || 1e9) - (bpmOf(y) || 1e9) || x.index - y.index);   // no BPM last
+  else a.sort((x, y) => (y.added || "").localeCompare(x.added || "") || x.index - y.index);
+  return a;
+}
+function passes(r, needle) {
+  if (needle) { const gtext = r.genre ? [...r.genre.high, ...r.genre.medium].map(g => g.genre).join(" ") : ""; if (![r.artist, r.title, gtext].join(" ").toLowerCase().includes(needle)) return false; }
+  const h = +$("fAdded").value; if (h && !(r.added && Date.parse(r.added) >= Date.now() - h * 3600e3)) return false;
+  switch ($("fShow").value) {
+    case "bpm": return !bpmExists(r);
+    case "genre": return genreOf(r).trim() === "";
+    case "playlist": return !!r.pid && !!r.inPl && !hasPlaylist(r);   // known once the playlists of the track have been read
+    case "rating": return !!r.pid && !(r.rating >= 20);
+  }
+  return true;
+}
+function updateMore() {
+  const d = data, bar = $("moreBar"); if (!d || d.src_total == null) return;
+  const left = d.src_total - d.src_loaded, show = d.src_total > d.rows.length || d.more_running;
+  bar.classList.toggle("hidden", !(d.src_total && (left > 0 || d.more_running)));
+  $("moreText").textContent = `Loaded ${d.rows.length} of ${d.src_total} tracks in this playlist (newest added first)` + (d.more_running ? ". " + d.message : "");
+  $("moreBtn").disabled = d.more_running || d.state !== "ready";
+  $("moreBtn").textContent = d.more_running ? "Loading…" : `Load ${Math.min(d.page_size, Math.max(left, 0))} more`;
+}
+$("moreBtn").onclick = async () => {
+  $("moreBtn").disabled = true; S.moreErr = "";
+  try { const r = await fetch("/api/more?id=" + job, {method: "POST", headers: H, body: new ArrayBuffer(0)}); const j = await r.json(); if (!r.ok) throw new Error(j.error); data.more_running = true; updateMore(); poll(); }
+  catch (e) { showError(e.message); updateMore(); }
+};
+// a page arrived: add its rows without redrawing the ones you are working on
+function appendRows(prev, j) {
+  keepClient(prev, j); data = j;
+  const memTds = [], body = $("rows"), W = j.want, needle = $("search").value.trim().toLowerCase();
+  for (const r of j.rows.slice(prev.rows.length)) {
+    initRow(r);
+    if (W.rating && doneSnap && doneSnap.has(r.index)) continue;
+    if (!passes(r, needle)) continue;
+    body.append(buildRow(r, W, false, memTds));
+  }
+  S.base = sig();
+  const pos = new Map(sortedRows(j.rows).map((r, i) => [r.index, i]));   // moves rows, does not rebuild them
+  [...body.querySelectorAll("tr[data-row]")].sort((a, b) => pos.get(+a.dataset.row) - pos.get(+b.dataset.row)).forEach(tr => body.append(tr));
+  visible = [...body.querySelectorAll("tr[data-row]")].filter(tr => tr.querySelector("button.play")).map(tr => +tr.dataset.row);
+  renderChips(); updateQuality(); updateMore(); markPlaying(); updateApply();
+  if (memTds.length) queueMembership(memTds, true);
+}
+function renderChips() {
+  const rows = data.rows, W = data.want;
   const cnt = f => rows.filter(f).length, chips = [["Tracks", rows.length]];
   if (W.bpm) chips.push(["Matched in Rekordbox", cnt(r => r.bpm && r.bpm.match === "matched")], ["BPM to write", cnt(r => r.bpm && r.bpm.action === "UPDATE")]);
   if (W.year) chips.push(["Years to write", cnt(r => r.year && r.year.action === "WRITE")]);
@@ -370,14 +488,10 @@ function render() {
     ...(W.genre ? ["Genre cards: ", el("span", {class: "gc locked"}, "your current tag (click to remove)"), " ", el("span", {class: "gc high on"}, "high confidence (pre-selected)"), " ",
       el("span", {class: "gc medium"}, "medium (click to add)"), " ", el("span", {class: "gc custom on"}, "your own"), " ", el("span", {class: "gc wsong"}, "Wikipedia: this song"), " ", el("span", {class: "gc wart"}, "Wikipedia: the artist (lower confidence)"), ` Click any card to select or deselect it, up to ${data.max_genres} per track.`] : []));
 
-  const needle = $("search").value.trim().toLowerCase(), body = $("rows"); body.replaceChildren();
-  visible = [];
-  for (const r of rows) {
-    if (W.rating && doneSnap && doneSnap.has(r.index)) continue;
-    const gtext = r.genre ? [...r.genre.high, ...r.genre.medium].map(g => g.genre).join(" ") : "";
-    if (needle && ![r.artist, r.title, gtext].join(" ").toLowerCase().includes(needle)) continue;
+}
+function buildRow(r, W, locked, memTds) {
     const play = r.path ? el("button", {class: "play", title: "Preview this track"}, "▶") : null;
-    if (play) { play.dataset.row = r.index; play.onclick = () => playRow(r.index); visible.push(r.index); }
+    if (play) { play.dataset.row = r.index; play.onclick = () => playRow(r.index); }
     const tr = el("tr", {}, el("td", {class: "n"}, r.index), el("td", {class: "track"}, el("b", {}, play, r.title || "(untitled)", lenTag(r)), el("span", {}, r.artist || "")));
     tr.dataset.row = r.index;
     const fl = flagReasons(r.ext, r.seconds);   // length out of range or not an mp3
@@ -393,15 +507,7 @@ function render() {
     if (W.year) tr.append(el("td", {class: "fit"}, r.year && !w.year ? yearCell(r, locked) : pendCell(w.year)));
     if (W.genre) tr.append(el("td", {}, r.genre && !w.genre ? genreCell(r, locked) : pendCell(w.genre)));
     if (W.cleanup) tr.append(el("td", {}, r.cleanup && !w.cleanup ? cleanupCell(r, locked) : pendCell(w.cleanup)));
-    body.append(tr);
-  }
-  if (!body.children.length) body.append(el("tr", {}, el("td", {colSpan: 10, class: "muted"}, "Nothing to show with these filters.")));
-  markPlaying();
-  updateApply();
-  updateQuality();
-  if (memTds.length) queueMembership(memTds);
-  if (W.rating) loadSuggestions(data.rows);
-  if (data.state === "ready" && warmedJob !== job) { warmedJob = job; lastK = null; Waveform.prefetch(playList().slice(0, 5).map(n => `/api/waveform?id=${job}&row=${n}`)); }   // first 5 tracks, in the background
+  return tr;
 }
 
 // Frequency cutoff: ≥20 kHz fine (green), 18–20 amber, below 18 kHz red (typical of 128 kbps or upsampled files)
@@ -476,16 +582,40 @@ async function rate(td, r, stars) {
 }
 /* ---- Music playlists: folder tree, membership chips, add to several at once ---- */
 let treeP = null, tree = null, treeKids = {}, treeById = {}, picker = null;
+function applyTree(list) {
+  tree = list; treeById = {}; treeKids = {};
+  for (const p of tree) treeById[p.id] = p;
+  for (const p of tree) if (!p.folder) p.add = p.add && p.ok;   // only normal playlists inside *Club and *mobile DJ & Charts (decided by the server)
+  for (const p of tree) { const k = treeById[p.parent] ? p.parent : ""; (treeKids[k] = treeKids[k] || []).push(p); }
+  for (const k in treeKids) treeKids[k].sort((a, b) => (b.folder - a.folder) || a.name.localeCompare(b.name, undefined, {sensitivity: "base", numeric: true}));
+}
+// The folder tree is saved between runs: it shows at once and is read again in the background (~20 s). treeFresh resolves when it is up to date.
+let treeFresh = null, treeIsFresh = false;
 function loadTree() {
   return treeP || (treeP = fetch("/api/music/tree").then(r => r.json().then(j => r.ok ? j : Promise.reject(new Error(j.error || "could not read the playlists")))).then(j => {
-    tree = j.playlists; treeById = {}; treeKids = {};
-    for (const p of tree) treeById[p.id] = p;
-    for (const p of tree) if (!p.folder) p.add = p.add && p.ok;   // only normal playlists inside *Club and *mobile DJ & Charts (decided by the server)
-    for (const p of tree) { const k = treeById[p.parent] ? p.parent : ""; (treeKids[k] = treeKids[k] || []).push(p); }
-    for (const k in treeKids) treeKids[k].sort((a, b) => (b.folder - a.folder) || a.name.localeCompare(b.name, undefined, {sensitivity: "base", numeric: true}));
+    applyTree(j.playlists);
+    treeFresh = new Promise(done => {
+      if (j.fresh) { treeIsFresh = true; return done(); }
+      stale.tree = true; showStale();
+      (async function again() {
+        await new Promise(res => setTimeout(res, 3000));
+        try {
+          const f = await (await fetch("/api/music/tree")).json();
+          if (f.fresh) {
+            applyTree(f.playlists); treeIsFresh = true; stale.tree = false; showStale(); done();
+            redrawPlaylists(); watchIndex();   // names, folders and the genre index may have changed
+            return;
+          }
+        } catch (e) {}
+        again();
+      })();
+    });
     return tree;
   }).catch(e => { treeP = null; throw e; }));
 }
+const stale = {tree: false, idx: false, mem: 0};
+function showStale() { const t = [stale.tree && "playlists", stale.idx && "suggestions", stale.mem > 0 && "playlist chips"].filter(Boolean); $("cacheNote").textContent = t.length ? "Updating " + t.join(", ") + "…" : ""; }
+function redrawPlaylists() { document.querySelectorAll("#rows td.plcell").forEach(td => { const r = td._row; if (r) plCell(td, r); }); }
 const plPath = p => { const o = []; for (let q = p; q; q = treeById[q.parent]) o.unshift(q.name); return o; };
 const treeFor = r => r.pid ? fetch("/api/music/membership?track=" + encodeURIComponent(r.pid)).then(x => x.json().then(j => x.ok ? j.ids : Promise.reject(new Error(j.error)))) : Promise.resolve([]);
 /* the Playlist cell: chips of the playlists the track is already in + the button */
@@ -527,13 +657,30 @@ async function removeFrom(r, p, td) {
 }
 /* membership for the visible rows is read in the background, two at a time, once the tree is known */
 let memQ = [], memBusy = 0;
-function queueMembership(tds) {
-  loadTree().then(() => { memQ = tds.slice(); pumpMembership(); }).catch(() => {});
+function queueMembership(tds, more) {
+  loadTree().then(async () => {
+    await prefillMembership(tds);
+    if (more) { const have = new Set(memQ.map(x => x[1])); memQ = memQ.concat(tds.filter(x => !have.has(x[1]))); } else memQ = tds.slice();
+    pumpMembership();
+  }).catch(() => {});
 }
+// what was read last time shows at once (marked stale); every track is then read from Music again and replaces it
+async function prefillMembership(tds) {
+  const todo = tds.filter(([td, r]) => r.pid && !r.inPl);
+  for (let i = 0; i < todo.length; i += 100) {
+    const chunk = todo.slice(i, i + 100);
+    try {
+      const j = await (await fetch("/api/music/membership-cache?pids=" + chunk.map(([, r]) => encodeURIComponent(r.pid)).join(","))).json();
+      for (const [td, r] of chunk) if (j.ids[r.pid] && !r.inPl) { r.inPl = j.ids[r.pid]; r.memStale = true; stale.mem++; if (td.isConnected) plCell(td, r); }
+    } catch (e) { break; }
+  }
+  showStale(); if (data) loadSuggestions(data.rows);
+}
+const memFresh = r => { if (r.memStale) { r.memStale = false; stale.mem--; showStale(); } };
 function pumpMembership() {
   while (memBusy < 2 && memQ.length) {
-    const [td, r] = memQ.shift(); if (r.inPl) continue; memBusy++;
-    treeFor(r).then(ids => { r.inPl = ids; if (td.isConnected) plCell(td, r); loadSuggestions(data.rows); }).catch(() => { r.inPl = []; }).finally(() => { memBusy--; pumpMembership(); if (!memQ.length && !memBusy && $("hideDone").checked && data) { snapDone(); render(); } });
+    const [td, r] = memQ.shift(); if (r.inPl && !r.memStale) continue; memBusy++;
+    treeFor(r).then(ids => { r.inPl = ids; memFresh(r); if (td.isConnected) plCell(td, r); loadSuggestions(data.rows); }).catch(() => { if (!r.inPl) r.inPl = []; memFresh(r); }).finally(() => { memBusy--; pumpMembership(); if (!memQ.length && !memBusy && ($("hideDone").checked || $("fShow").value === "playlist") && data) { snapDone(); render(); } });
   }
 }
 /* add one track to one playlist (used by the picker and by the suggestion chips) */
@@ -556,18 +703,32 @@ let doneSnap = null;
 const snapDone = () => { doneSnap = $("hideDone").checked && data ? new Set(data.rows.filter(isComplete).map(r => r.index)) : null; };
 const isComplete = r => !!r.pid && r.rating >= 20 && bpmExists(r) && genreOf(r).trim() !== "" && hasPlaylist(r);
 /* suggested playlists from the genre tags: learned from your library first, playlist/folder names as fallback */
-let suggJob = null;
+let suggJob = null, idxWatch = false;
+async function watchIndex() {   // until the genre index is up to date; then the suggestions are worked out again
+  if (idxWatch) return; idxWatch = true; stale.idx = true; showStale();
+  try {
+    for (;;) {
+      await new Promise(res => setTimeout(res, 4000));
+      const s = await (await fetch("/api/music/suggest-index")).json();
+      if (s.error && !s.fresh) break;
+      if (s.fresh) { if (data) { data.rows.forEach(r => r.sugFor = null); loadSuggestions(data.rows); } break; }
+    }
+  } catch (e) {}
+  idxWatch = false; stale.idx = false; showStale();
+}
 async function loadSuggestions(rows) {
   const todo = rows.filter(r => r.pid && r.inPl && r.sugFor !== genreOf(r));   // new rows, or genres changed since the last suggestion
   if (!todo.length || suggJob === "busy") return;
   suggJob = "busy"; const state = $("sugState");
   try {
-    for (;;) {   // learning your playlists takes a few seconds the first time
-      const s = await (await fetch("/api/music/suggest-index")).json();
+    let s0;
+    for (;;) {   // learning your playlists takes a while the very first time; later the saved index is used while a new one is built
+      const s = s0 = await (await fetch("/api/music/suggest-index")).json();
       if (s.state === "error") throw new Error(s.error);
       if (s.state === "ready") break;
       state.textContent = " (learning your playlists…)"; await new Promise(res => setTimeout(res, 1500));
     }
+    if (!s0.fresh) watchIndex();
     const asked = todo.map(r => [r, genreOf(r)]);
     const x = await fetch("/api/music/suggest", {method: "POST", headers: {...H, "Content-Type": "application/json"}, body: JSON.stringify({rows: asked.map(([r, g]) => ({pid: r.pid, genres: g}))})});
     const j = await x.json(); if (!x.ok) throw new Error(j.error);
@@ -588,7 +749,11 @@ async function openPicker(btn, r, td) {
   document.body.append(picker);
   const b = btn.getBoundingClientRect(); picker.style.top = Math.max(8, Math.min(b.bottom + 4, innerHeight - 470)) + "px"; picker.style.left = Math.max(8, Math.min(b.left, innerWidth - 440)) + "px";
   inp.focus(); list.textContent = tree ? "Loading…" : "Reading your playlists and folders from Music (about 20 seconds the first time)…";
-  try { await loadTree(); if (!r.inPl) r.inPl = await treeFor(r); } catch (e) { list.textContent = "Could not read the playlists: " + e.message; return; }
+  try {
+    await loadTree();
+    if (!treeIsFresh) { list.textContent = "Checking your playlists for changes…"; await treeFresh; }
+    if (!r.inPl || r.memStale) { r.inPl = await treeFor(r); memFresh(r); }
+  } catch (e) { list.textContent = "Could not read the playlists: " + e.message; return; }
   if (!picker) return;
   const have = new Set(r.inPl), busy = new Set(), open = new Set();
   const inCount = f => { let n = 0, t = 0; (function w(p) { for (const c of treeKids[p.id] || []) { if (c.folder) w(c); else if (c.add) { t++; if (have.has(c.id)) n++; } } })(f); return [n, t]; };
@@ -833,6 +998,7 @@ function updateApply() {
     : (st === "applying" || st === "running") ? (st === "running" ? "Analysing… " : "") + data.message : (nb + ny + ng + nc) ? `Will write: ${parts.join(", ")} tag change(s).${$("bk").checked ? " Each file is backed up first." : " No backup (tick “add backup” to keep copies)."}` : "Nothing selected to write.";
 }
 ["search"].forEach(i => $(i).oninput = () => data && render());
+["sortBy", "fAdded", "fShow"].forEach(i => $(i).onchange = () => data && render());
 $("hideDone").oninput = () => { snapDone(); data && render(); };
 $("bk").onchange = () => data && updateApply();
 
