@@ -183,7 +183,10 @@ def plan(entries: list[dict], bpm_rows: Optional[list], mb, progress=None, out: 
                 r.source, r.detail = ("MusicBrainz", "") if r.proposed else ("", d)
                 if not r.proposed:
                     r.spotify = spotify_year(r.artist, r.title)
-                if r.proposed:
+                if parse_existing_year(r.existing) == 1970 and 1970 in (r.proposed, r.spotify):
+                    # the downloader's default 1970 is only cleared when no source says the song is from 1970
+                    r.action, r.detail = "SKIP", "1970 confirmed as the release year by " + ("MusicBrainz" if r.proposed == 1970 else "Spotify")
+                elif r.proposed:
                     r.action = "WRITE"
                     r.detail = "replace 1970" if parse_existing_year(r.existing) == 1970 else "fill empty year"
                 elif parse_existing_year(r.existing) == 1970 and not d.startswith("lookup failed"):

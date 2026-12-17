@@ -442,12 +442,20 @@ function initRow(r) {
       S.cards[r.index] = [...have.map(n => ({name: n, kind: "kept", votes: 0, on: true})),
                           ...[...r.genre.high, ...r.genre.medium].filter(g => !low.includes(g.genre.toLowerCase()))
                             .map(g => ({name: g.genre, kind: g.votes !== undefined && r.genre.high.includes(g) ? "high" : "medium", votes: g.votes, on: false})),
-                          ...(r.genre.lastfm || []).filter(g => !low.includes(g.genre.toLowerCase())).map(g => ({name: g.genre, kind: "lfm", votes: 0, on: false}))];
+                          ...(r.genre.lastfm || []).filter(g => !low.includes(g.genre.toLowerCase())).map(g => ({name: g.genre, kind: "lfm", votes: 0, on: false})),
+                          ...wikiCards(r).filter(c => !low.includes(c.name.toLowerCase()))];
     } else if (r.genre && r.genre.editable)
       S.cards[r.index] = [...r.genre.high.map(g => ({name: g.genre, kind: "high", votes: g.votes, on: true})),
                           ...r.genre.medium.map(g => ({name: g.genre, kind: "medium", votes: g.votes, on: g.on})),
-                          ...(r.genre.lastfm || []).map(g => ({name: g.genre, kind: "lfm", votes: 0, on: false}))];
+                          ...(r.genre.lastfm || []).map(g => ({name: g.genre, kind: "lfm", votes: 0, on: false})),
+                          ...wikiCards(r)];
   }
+}
+// the automatic Wikipedia lookup (empty tag, nothing from MusicBrainz): unticked suggestion cards, like the Wikipedia button
+function wikiCards(r) {
+  const w = r.genre && r.genre.wiki; if (!w) return [];
+  r.wiki = w;
+  return (w.genres || []).map(g => ({name: g, kind: w.source === "song" ? "wsong" : "wart", votes: 0, on: false, src: w.page}));
 }
 // what the user could lose: a signature of every selection / edit, compared with the state right after the preview was built
 function sig() {

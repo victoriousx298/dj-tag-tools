@@ -311,7 +311,7 @@ class Job:
                     "editable": g.action in ("WRITE", "REVIEW", "NONE", "KEPT"),
                     "high": [{"genre": pg(s.genre), "votes": s.votes} for s in g.suggestions if s.confidence == "high"][:MAX_GENRES],
                     "medium": [{"genre": pg(s.genre), "votes": s.votes, "on": s in g.chosen} for s in g.candidates],
-                    "lastfm": [{"genre": pg(n), "votes": c} for n, c in g.lastfm],
+                    "lastfm": [{"genre": pg(n), "votes": c} for n, c in g.lastfm], "wiki": g.wiki,
                     "ignored": [f"{pg(s.genre)} ({s.votes})" for s in g.suggestions if s.confidence == "low"],
                     "written": g.override if g.result else ""}
             if y:

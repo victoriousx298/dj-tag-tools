@@ -355,6 +355,7 @@ class Row:
     suggestions: list[Suggestion] = field(default_factory=list)
     chosen: list[Suggestion] = field(default_factory=list)      # pre-selected: high, else the top medium
     candidates: list[Suggestion] = field(default_factory=list)  # all medium confidence genres (opt-in)
+    wiki: Optional[dict] = None   # automatic Wikipedia lookup result (only for an empty tag with no MusicBrainz suggestion)
     lastfm: list = field(default_factory=list)                  # [(genre, count)] from Last.fm tags, offered as suggestions only
     override: Optional[str] = None   # final genre text chosen by the user (web interface)
     action: str = ""   # KEPT (existing tag) | WRITE (high found) | REVIEW (medium only) | NONE (nothing found) | SKIP (not editable)
@@ -406,6 +407,13 @@ def plan(entries: list[dict], mb: MusicBrainz, progress=None, out: list | None =
                 r.candidates = medium_candidates(r.suggestions)
                 have = {s.genre for s in r.suggestions if s.confidence in ("high", "medium")}
                 r.lastfm = [(g, c) for g, c in lastfm_genre.lookup(mb, primary_artist(r.artist), clean_title(r.title)) if g not in have]
+                if not r.existing and not r.chosen and not r.candidates:
+                    # empty tag and MusicBrainz has no matching song or no genres for it: try Wikipedia (suggestions only)
+                    try:
+                        import wikipedia_genre
+                        r.wiki = wikipedia_genre.lookup(r.artist, r.title)
+                    except Exception:
+                        r.wiki = None
                 if r.existing:
                     # kept unless the user edits it in the web interface
                     r.action, r.detail = "KEPT", "genre tag already set (kept unless you edit it)"
