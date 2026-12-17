@@ -18,6 +18,35 @@ BACKUP_ROOT = Path(__file__).resolve().parent / "backups"
 import settings
 DEFAULT_FOLDER = settings.music_folder()
 JOBS: dict[str, "CJob"] = {}
+_LIB: dict = {"at": 0.0, "index": None}   # Music library titles for the duplicate check, read again after 10 min
+_LIB_LOCK = threading.Lock()
+
+
+def library_index():
+    import time
+    import music_app
+    import track_match
+    with _LIB_LOCK:
+        if not _LIB["index"] or time.time() - _LIB["at"] > 600:
+            _LIB.update(index=track_match.LibraryIndex(music_app.library_signatures()), at=time.time())
+        return _LIB["index"]
+
+
+def dupes(job: "CJob") -> dict:
+    """{library: {row id: [library tracks]}, folder: {row id: [row ids]}, error}"""
+    import track_match
+    files = [{"id": r["id"], "artist": r.get("artist") or "", "title": r.get("title") or "", "seconds": r.get("seconds") or 0}
+             for r in job.rows if not r.get("deleted") and r.get("title")]
+    out = {"library": {}, "folder": track_match.folder_dupes(files), "error": ""}
+    try:
+        ix = library_index()
+        for f in files:
+            hit = ix.find(f)
+            if hit:
+                out["library"][f["id"]] = hit
+    except (SystemExit, Exception) as e:   # Music not reachable: the folder check still works
+        out["error"] = str(e)
+    return out
 
 
 class CJob:
@@ -150,6 +179,9 @@ def handle_get(h, u, q) -> bool:
         job = JOBS.get(q.get("id", [""])[0])
         h._json(200, {"running": job.q_running, "done": job.q_done, "total": job.q_total, "results": job.quality}) if job \
             else h._json(404, {"error": "unknown job"})
+    elif p == "/api/convert/dupes":   # already in the Music library, or twice in this folder
+        job = JOBS.get(q.get("id", [""])[0])
+        h._json(200, dupes(job)) if job else h._json(404, {"error": "unknown job"})
     elif p == "/api/convert/job":
         job = JOBS.get(q.get("id", [""])[0])
         h._json(200, job.to_json()) if job else h._json(404, {"error": "unknown job"})

@@ -79,6 +79,26 @@ class Matching(unittest.TestCase):
         self.assertFalse(m[1]["sure"])
 
 
+class Duplicates(unittest.TestCase):
+    LIB = [{"name": "Levels", "artist": "Avicii", "seconds": 201, "id": "1"},
+           {"name": "Levels (Skrillex Remix)", "artist": "Avicii", "seconds": 230, "id": "2"},
+           {"name": "Wake Me Up", "artist": "Avicii", "seconds": 250, "id": "3"}]
+
+    def test_library(self):
+        ix = tm.LibraryIndex(self.LIB)
+        hit = ix.find({"artist": "Avicii", "title": "Levels", "seconds": 200})
+        self.assertEqual([(h["id"], h["kind"]) for h in hit], [("1", "same")])   # not the remix
+        self.assertEqual(ix.find({"artist": "Avicii", "title": "Levels (Skrillex Remix)", "seconds": 231})[0]["id"], "2")
+        self.assertEqual(ix.find({"artist": "Avicii", "title": "Wake Me Up", "seconds": 320}), [])   # other length: another version
+        self.assertEqual(ix.find({"artist": "Someone", "title": "New Song", "seconds": 200}), [])
+
+    def test_folder(self):
+        d = tm.folder_dupes([{"id": 0, "artist": "Avicii", "title": "Levels", "seconds": 200},
+                             {"id": 1, "artist": "Avicii", "title": "Levels", "seconds": 201},
+                             {"id": 2, "artist": "Avicii", "title": "Levels (Skrillex Remix)", "seconds": 200}])
+        self.assertEqual(d, {0: [1], 1: [0]})
+
+
 class Moves(unittest.TestCase):
     def setUp(self):
         queue_web.RETRY_FILE = Path(tempfile.mkdtemp()) / "retry.json"
@@ -114,6 +134,23 @@ class Moves(unittest.TestCase):
             q = queue_web.queue(force=True)
         self.assertEqual([(t["uri"], t["from"]) for t in q["queue"]], [("d1", "download"), ("p1", "retry")])
         self.assertEqual([t["uri"] for t in queue_web.retry_list()], ["p1"])
+
+    def test_problem_tracks_are_candidates_and_move(self):
+        data = {"D": [T("d1", "D1", ["y"], 2)], "P": [T("k", "Gut Genug", ["KITSCHKRIEG"], 180)]}
+        with mock.patch.object(sp, "playlist_tracks", side_effect=lambda pid: data[pid]):
+            q = queue_web.queue(force=True)
+        self.assertEqual([(t["uri"], t["from"]) for t in q["candidates"]], [("d1", "download"), ("k", "problem")])
+        self.assertEqual([t["uri"] for t in q["queue"]], ["d1"])
+        calls = []
+        with mock.patch.object(sp, "move", side_effect=lambda u, to, frm: calls.append((u, to, frm))):
+            moved = queue_web.move([{"uri": "k", "from": "problem"}], [{"uri": "k2", "from": "problem"}])
+        self.assertEqual(calls, [(["k"], "X", ["D", "P"])])   # k2 is on Problem already: not touched
+        self.assertEqual(moved["problem"], [])
+        calls = []
+        with mock.patch.object(sp, "add", side_effect=lambda p, u: calls.append(("add", p, u))), \
+             mock.patch.object(sp, "remove", side_effect=lambda p, u: calls.append(("remove", p, u))):
+            queue_web.undo(moved["downloaded"], moved["problem"])
+        self.assertEqual(calls, [("remove", "X", ["k"]), ("add", "P", ["k"])])
 
     def test_music_playlist_name(self):
         self.assertEqual(queue_web.music_playlist_name(date(2026, 12, 7)), "2026_12_07_Import")

@@ -44,6 +44,7 @@
   button.play.on { background:var(--accent); color:#fff; border-color:var(--accent); }
   .fnrow { display:flex; gap:6px; align-items:center; } .fnrow input { flex:1; min-width:0; } .oldname { margin-top:4px; color:var(--muted); font-size:12.5px; word-break:break-all; }
   button.del { color:var(--bad); border-color:var(--bad); padding:3px 7px; line-height:0; border-radius:8px; } button.del:hover { background:var(--badbg); }
+  .modal tr.nosp td { background:var(--warnbg); }
   .modal .box.wide { width:min(1000px,95vw); } .modal table td, .modal table th { font-size:13px; }
   .modal select { font:inherit; font-size:13px; padding:3px 5px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--fg); max-width:340px; }
   #next .steps { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
@@ -51,6 +52,7 @@
   .modal .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; width:min(720px,92vw); max-height:80vh; overflow:auto; } .modal li { margin:6px 0; word-break:break-all; } .modal .why { color:var(--bad); font-size:13px; }
   tr.playing td { background:var(--keepbg); } td.len { font-variant-numeric:tabular-nums; white-space:nowrap; }
   tr.flag.sel td { background:var(--keepbg); }
+  .dupes { display:flex; flex-wrap:wrap; gap:4px; margin-top:3px; } .dupes .b { white-space:normal; font-weight:500; }
   .splen { font-size:12px; margin-top:3px; white-space:nowrap; }
   .flagb { display:inline-block; margin:3px 0 0 0; padding:0 7px; border-radius:6px; background:var(--warnbg); color:var(--warn); border:1px solid var(--warn); font-size:12px; font-weight:600; }
   .path { font-size:12px; color:var(--muted); word-break:break-all; }
@@ -119,7 +121,7 @@
       <span style="background:var(--keepbg);padding:2px 8px;border-radius:6px">open in sidebar</span></div>
     <div class="row" style="margin-bottom:12px">
       <label>Show <select id="filter" style="font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)">
-        <option value="all">all files</option><option value="todo">only files with changes</option><option value="skip">only skipped / problems</option><option value="wav">only WAV</option><option value="low">only bitrate &lt; 320</option></select></label>
+        <option value="all">all files</option><option value="todo">only files with changes</option><option value="skip">only skipped / problems</option><option value="wav">only WAV</option><option value="low">only bitrate &lt; 320</option><option value="dupe">only duplicates</option></select></label>
       <label class="row" style="gap:6px"><input type="checkbox" id="selAll" checked> select all changes</label>
       <span class="muted" id="qstat"></span><span class="muted">Click a row for details. Edit artist, title or filename inline (purple = edited).</span>
     </div>
@@ -177,7 +179,7 @@ async function scan() {
     S.q = true; stopAudio();
     S.plan_all = null; S.rows.forEach(r => { if (ACTIONABLE.includes(S.plan[r.id].action)) S.sel.add(r.id); });
     render(); pollBackground(id);
-    spotifyLengths(); Waveform.prefetch(playable().slice(0, 5).map(n => `/api/convert/waveform?id=${S.job}&row=${n}`));   // first 5 tracks, in the background
+    S.dupes = null; checkDupes(); spotifyLengths(); Waveform.prefetch(playable().slice(0, 5).map(n => `/api/convert/waveform?id=${S.job}&row=${n}`));   // first 5 tracks, in the background
   } catch (e) { showError(e.message); } finally { $("scan").disabled = false; $("progress").classList.add("hidden"); }
 }
 
@@ -213,6 +215,7 @@ function flagReasons(r) {   // not an mp3 (a length out of range shows in the Le
 function visible(r) {
   if (r.deleted) return false;
   const p = S.plan[r.id], f = $("filter").value;
+  if (f === "dupe") return isDupe(r);
   return f === "all" || (f === "todo" && ACTIONABLE.includes(p.action)) || (f === "skip" && (p.action === "SKIP" || p.note)) ||
          (f === "wav" && r.kind === "wav") || (f === "low" && r.kind === "mp3" && r.bitrate && r.bitrate < 320000);
 }
@@ -224,7 +227,7 @@ function render() {
     return `<tr class="trk${flagReasons(r).length ? " flag" : ""}" data-id="${r.id}" id="tr${r.id}">
       <td><input type="checkbox" data-sel="${r.id}"></td><td class="n">${r.id + 1}</td>
       <td class="small"><div class="fnrow"><button class="play" data-play="${r.id}" title="Preview this track">▶</button><input type="text" data-f="filename" id="fn${r.id}"><button class="del" data-del="${r.id}" title="Move this file to the Trash">${TRASH}</button></div>
-        <div class="oldname" title="Current file name"><b>${esc(r.name)}</b></div>${rel ? `<div class="path">${esc(rel)}</div>` : ""}${flagReasons(r).length ? `<span class="flagb" title="Check this track: ${esc(flagReasons(r).join(", "))}">⚠ ${esc(flagReasons(r).join(" · "))}</span>` : ""}</td>
+        <div class="oldname" title="Current file name"><b>${esc(r.name)}</b></div>${rel ? `<div class="path">${esc(rel)}</div>` : ""}<div class="dupes" id="dp${r.id}"></div>${flagReasons(r).length ? `<span class="flagb" title="Check this track: ${esc(flagReasons(r).join(", "))}">⚠ ${esc(flagReasons(r).join(" · "))}</span>` : ""}</td>
       <td><input type="text" data-f="title" value="${esc(r.title)}"></td>
       <td><input type="text" data-f="artist" value="${esc(r.artist)}"></td>
       <td class="len">${r.seconds > 0 ? `<span class="${lenOut(r) ? "b SKIP" : ""}" title="${lenOut(r) ? `⚠ ${r.seconds < 60 ? "Shorter than 1 minute" : "Longer than 10 minutes"}: check this track` : ""}">${lenOut(r) ? "⚠ " : ""}${mmss(r.seconds)}</span>` : '<span class="muted">–</span>'}<div class="splen" id="sl${r.id}"></div></td>
@@ -328,6 +331,28 @@ async function doApply() {
 }
 $("apply").onclick = () => doApply();
 
+// duplicates: already in the Music library (red = same artist and title, amber = very likely), or twice in this folder
+async function checkDupes() {
+  const job = S.job;
+  try {
+    const j = await api("/api/convert/dupes?id=" + job);
+    if (job !== S.job) return;
+    S.dupes = j;
+    const len = s => s ? ` (${mmss(s)})` : "";
+    S.rows.forEach(r => {
+      const box = $("dp" + r.id); if (!box) return;
+      const lib = j.library[r.id] || [], fold = j.folder[r.id] || [];
+      box.innerHTML = lib.map(t => `<span class="b ${t.kind === "same" ? "bad" : "SKIP"}" title="${t.kind === "same" ? "Same artist and title already in your Music library" : "Very likely the same track in your Music library"}">⧉ ${t.kind === "same" ? "in library" : "maybe in library"}: ${esc(t.artist)} – ${esc(t.name)}${len(t.seconds)}</span>`).join("") +
+        (fold.length ? `<span class="b SKIP" title="Another file in this folder looks like the same track">⧉ also here: ${fold.map(i => "#" + (i + 1)).join(", ")}</span>` : "");
+    });
+    const n = S.rows.filter(r => !r.deleted && isDupe(r)).length;
+    if (j.error) UI.toast("Could not check the Music library for duplicates: " + j.error, {bad: true, ms: 6000});
+    if (n) UI.toast(`${n} possible duplicate${n === 1 ? "" : "s"}: see ⧉ (Show: only duplicates)`, {ms: 6000});
+    if ($("filter").value === "dupe") applyFilter();
+  } catch (e) { /* no duplicate info */ }
+}
+const isDupe = r => !!(S.dupes && ((S.dupes.library[r.id] || []).length || (S.dupes.folder[r.id] || []).length));
+
 // Spotify length of the matching queue track under each file's length; red when it differs by more than 10 s
 const SP_DIFF = 10;
 async function spotifyLengths() {
@@ -372,7 +397,7 @@ async function spotifyDialog() {
   try { j = await api("/api/queue/match", {files: rows.map(({id, artist, title, seconds}) => ({id, artist, title, seconds}))}); }
   catch (e) { return showError("Spotify: " + e.message); }
   const byUri = Object.fromEntries(j.queue.map(t => [t.uri, t]));
-  const label = t => `${t.artists.join(", ")} – ${t.name} (${Math.floor(t.seconds / 60)}:${String(t.seconds % 60).padStart(2, "0")})${t.from === "retry" ? " · retry" : ""}`;
+  const label = t => `${t.artists.join(", ")} – ${t.name} (${Math.floor(t.seconds / 60)}:${String(t.seconds % 60).padStart(2, "0")})${t.from === "retry" ? " · retry" : t.from === "problem" ? " · on Problem" : ""}`;
   const m = document.createElement("div"); m.className = "modal";
   m.innerHTML = `<div class="box wide"><b>Update Spotify playlists</b><p class="muted" style="margin:4px 0 10px">Imported tracks go to <b>Downloaded</b>, deleted or unticked ones to <b>Problem</b>; both leave <b>To download</b>. Check the Spotify track for rows marked ⚠.</p>
     <table><thead><tr><th>File</th><th>Spotify track in the queue</th><th>Move to</th></tr></thead><tbody>${rows.map(r => {
@@ -381,20 +406,22 @@ async function spotifyDialog() {
       const sel = mt.sure ? mt.uri : "";
       return `<tr data-id="${r.id}"><td>${esc(r.name)}${r.deleted ? ' <span class="b bad">deleted</span>' : ""}</td><td>${mt.sure ? "" : (mt.uri ? "⚠ " : "")}<select class="trk"><option value="">— not in the queue —</option>` +
         opts.map(t => `<option value="${esc(t.uri)}"${t.uri === sel ? " selected" : ""}>${esc(label(t))}</option>`).join("") +
-        (others.length ? `<optgroup label="Rest of the queue">${others.map(t => `<option value="${esc(t.uri)}">${esc(label(t))}</option>`).join("")}</optgroup>` : "") +
+        (others.length ? `<optgroup label="Rest of the queue and Problem">${others.map(t => `<option value="${esc(t.uri)}">${esc(label(t))}</option>`).join("")}</optgroup>` : "") +
         `</select></td><td><select class="go"><option value="downloaded"${r.go === "downloaded" ? " selected" : ""}>Downloaded</option><option value="problem"${r.go === "problem" ? " selected" : ""}>Problem</option><option value=""${!r.go ? " selected" : ""}>leave it</option></select></td></tr>`;
     }).join("")}</tbody></table>
     <div class="row" style="margin-top:14px;justify-content:flex-end"><span class="muted" id="sxCount"></span><button id="sxCancel">Not now</button><button id="sxGo" class="primary">Move tracks</button></div></div>`;
   document.body.append(m);
   const close = () => m.remove();
   const plan = () => {
-    const d = [], p = [], seen = new Set();
+    const d = [], p = [], seen = new Set(); let none = 0;
     m.querySelectorAll("tbody tr").forEach(tr => {
       const uri = tr.querySelector(".trk").value, go = tr.querySelector(".go").value;
+      tr.classList.toggle("nosp", !uri && !!go);
+      if (!uri && go) none++;
       if (!uri || !go || seen.has(uri)) return; seen.add(uri);
       (go === "downloaded" ? d : p).push(byUri[uri]);
     });
-    m.querySelector("#sxCount").textContent = `${d.length} → Downloaded · ${p.length} → Problem`;
+    m.querySelector("#sxCount").textContent = `${d.length} → Downloaded · ${p.length} → Problem` + (none ? ` · ${none} without a Spotify track (not moved)` : "");
     return {downloaded: d, problem: p};
   };
   m.addEventListener("change", plan); plan();

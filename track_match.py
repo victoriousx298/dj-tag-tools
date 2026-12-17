@@ -76,3 +76,70 @@ def match_all(files: list[dict], tracks: list[dict]) -> dict:
         if m["uri"] and owner[m["uri"]][1] != fid:
             m["sure"] = False   # another file claims this track more strongly: ask
     return res
+
+
+# ---------- duplicates (Import: already in the Music library, or twice in the folder) ----------
+
+def _words(s: str) -> set[str]:
+    return {w for w in norm(s).split() if len(w) >= 3} or set(norm(s).split())
+
+
+class LibraryIndex:
+    """Library tracks indexed by title words, so a file is only compared with tracks that share one."""
+
+    def __init__(self, tracks: list[dict]):
+        self.tracks = tracks
+        self.by_word: dict[str, list[int]] = {}
+        for i, t in enumerate(tracks):
+            for w in _words(t["name"]):
+                self.by_word.setdefault(w, []).append(i)
+
+    def find(self, f: dict, limit: int = 3) -> list[dict]:
+        """Library tracks that are this file: [{..track, score, kind: 'same' | 'likely'}], best first."""
+        words = sorted(_words(f.get("title", "")), key=lambda w: len(self.by_word.get(w, ())))
+        cand: set[int] = set()
+        for w in words[:3]:   # the rarest words are enough
+            cand.update(self.by_word.get(w, ())[:2000])
+        out = []
+        for i in cand:
+            t = self.tracks[i]
+            kind = dupe_kind(f, {"name": t["name"], "artists": [t["artist"]], "seconds": t["seconds"]})
+            if kind:
+                out.append({**t, "kind": kind, "score": score(f, {"name": t["name"], "artists": [t["artist"]], "seconds": t["seconds"]})})
+        out.sort(key=lambda x: (x["kind"] != "same", -x["score"]))
+        return out[:limit]
+
+
+_VERSION = re.compile(r"\b(remix|rmx|edit|bootleg|flip|vip|live|acoustic|instrumental|acapella|dub|rework|cover|slowed|sped up)\b", re.I)
+
+
+def _version(title: str) -> str:
+    """The version words of a title plus the words around 'remix' etc. ('' for the original)."""
+    t = norm(title)
+    return " ".join(sorted(set(t.split()) - set(norm(_VERSION.split(title)[0]).split()))) if _VERSION.search(t) else ""
+
+
+def dupe_kind(f: dict, t: dict) -> str:
+    """'same' = same artist and title (length within 3 s or unknown); 'likely' = very close; '' = different."""
+    ft, tt = norm(f.get("title", "")), norm(t.get("name", ""))
+    fa, ta = norm(f.get("artist", "")), norm(" ".join(t.get("artists", [])))
+    fs, ts = float(f.get("seconds") or 0), float(t.get("seconds") or 0)
+    close = not fs or not ts or abs(fs - ts) <= 3
+    if ft and ft == tt and fa == ta and close:
+        return "same"
+    if _version(f.get("title", "")) != _version(t.get("name", "")):
+        return ""   # a remix, edit or live take is another track
+    s = score(f, t)
+    if s >= 0.9 and (not fs or not ts or abs(fs - ts) <= 8):
+        return "likely"
+    return ""
+
+
+def folder_dupes(files: list[dict]) -> dict:
+    """files: [{id, artist, title, seconds}] -> {id: [other ids that are the same track]}"""
+    out: dict = {}
+    for i, a in enumerate(files):
+        for b in files[i + 1:]:
+            if dupe_kind(a, {"name": b.get("title", ""), "artists": [b.get("artist", "")], "seconds": b.get("seconds")}):
+                out.setdefault(a["id"], []).append(b["id"]); out.setdefault(b["id"], []).append(a["id"])
+    return out

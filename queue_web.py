@@ -73,7 +73,9 @@ def queue(force: bool = False) -> dict:
         retry_remove({t["uri"] for t in retry_list()} - {t["uri"] for t in retry})
     dl_uris = {t["uri"] for t in dl}
     q = [{**t, "from": "download"} for t in dl] + [{**t, "from": "retry"} for t in retry if t["uri"] not in dl_uris]
-    data = {"download": dl, "problem": pr, "retry": retry, "queue": q}
+    q_uris = {t["uri"] for t in q}
+    cands = q + [{**t, "from": "problem"} for t in pr if t["uri"] not in q_uris]   # an import may fix any Problem track
+    data = {"download": dl, "problem": pr, "retry": retry, "queue": q, "candidates": cands}
     _CACHE.update(at=time.time(), data=data)
     return data
 
@@ -85,20 +87,21 @@ def move(downloaded: list[dict], problem: list[dict]) -> dict:
     Problem: off Download onto Problem. Returns what undo() needs."""
     pl = sp.playlists()
     d_uris = [x["uri"] for x in downloaded]
-    p_uris = [x["uri"] for x in problem if x.get("from") != "retry"]   # a retry track is already on Problem
+    ON_PROBLEM = ("retry", "problem")
+    p_uris = [x["uri"] for x in problem if x.get("from") not in ON_PROBLEM]   # already on Problem: nothing to do
     if d_uris:
         sp.move(d_uris, pl["downloaded"], [pl["download"], pl["problem"]])
         retry_remove(d_uris)
     if p_uris:
         sp.move(p_uris, pl["problem"], [pl["download"]])
     _CACHE["data"] = None
-    return {"downloaded": downloaded, "problem": [x for x in problem if x.get("from") != "retry"]}
+    return {"downloaded": downloaded, "problem": [x for x in problem if x.get("from") not in ON_PROBLEM]}
 
 
 def undo(downloaded: list[dict], problem: list[dict]) -> None:
     pl = sp.playlists()
-    back_dl = [x["uri"] for x in downloaded if x.get("from") != "retry"] + [x["uri"] for x in problem]
-    back_pr = [x["uri"] for x in downloaded if x.get("from") == "retry"]
+    back_dl = [x["uri"] for x in downloaded if x.get("from") not in ("retry", "problem")] + [x["uri"] for x in problem]
+    back_pr = [x["uri"] for x in downloaded if x.get("from") in ("retry", "problem")]
     if downloaded:
         sp.remove(pl["downloaded"], [x["uri"] for x in downloaded])
     if problem:
@@ -182,7 +185,7 @@ def handle_post(h, u, q, raw: bytes, convert_jobs: dict) -> bool:
             retry_remove(body.get("uris") or []); _CACHE["data"] = None
             h._json(200, {"ok": True})
         elif p == "/api/queue/match":   # {files: [{id, artist, title, seconds}]} -> matches against the queue
-            qq = queue(force=True)["queue"]
+            qq = queue(force=True)["candidates"]
             h._json(200, {"queue": qq, "matches": track_match.match_all(body.get("files") or [], qq)})
         elif p == "/api/queue/move":   # {downloaded: [{uri, from}], problem: [{uri, from}]}
             moved = move(body.get("downloaded") or [], body.get("problem") or [])

@@ -98,6 +98,10 @@ function run(argv) {
     m.duplicate(hit[0], {to: pl[0]});
     return JSON.stringify({status: "added"});
   }
+  if (mode === "libsig") {  // every library track: name, artist, length, id (bulk reads only, fast)
+    const tr = m.libraryPlaylists[0].tracks;
+    return JSON.stringify({name: tr.name(), artist: tr.artist(), duration: tr.duration(), id: tr.persistentID()});
+  }
   if (mode === "import") {  // argv[1] = JSON list of file paths, argv[2] = playlist name (made if missing)
     const paths = JSON.parse(argv[1]), name = argv[2];
     let pl = null;
@@ -269,3 +273,10 @@ def import_files(paths: list[str], playlist_name: str) -> dict:
     """Add files to the Music library and to the normal playlist `playlist_name` (made if missing).
     {playlist_id, made, results: [{path, id} | {path, error}]}"""
     return _osa("import", json.dumps(paths), playlist_name, timeout=600)
+
+
+def library_signatures() -> list[dict]:
+    """[{name, artist, seconds, id}] for every track in the library (for duplicate checks)."""
+    d = _osa("libsig", timeout=300)
+    return [{"name": n or "", "artist": a or "", "seconds": round(t or 0), "id": i}
+            for n, a, t, i in zip(d["name"], d["artist"], d["duration"], d["id"])]
