@@ -4,6 +4,7 @@ Keys:
   rekordbox_db   path to Rekordbox's master.db ("" = not using Rekordbox playlists)
   music_folder   folder the Import page opens first (new downloads / library)
   contact        optional e-mail or URL for the MusicBrainz User-Agent (MusicBrainz asks for one)
+  lastfm_key     optional Last.fm API key: Last.fm tags are offered as genre suggestions
   setup_done     true once the setup page was saved
   spotify_client_id   Client ID of your own Spotify app (Queue tab)
   spotify_playlists   {download, problem, downloaded}: playlist IDs (defaults in spotify_client.py)

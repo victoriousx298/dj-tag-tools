@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+import lastfm_genre
 import rekordbox_bpm_sync as bpm_tool
 
 MAX_GENRES = 5
@@ -354,6 +355,7 @@ class Row:
     suggestions: list[Suggestion] = field(default_factory=list)
     chosen: list[Suggestion] = field(default_factory=list)      # pre-selected: high, else the top medium
     candidates: list[Suggestion] = field(default_factory=list)  # all medium confidence genres (opt-in)
+    lastfm: list = field(default_factory=list)                  # [(genre, count)] from Last.fm tags, offered as suggestions only
     override: Optional[str] = None   # final genre text chosen by the user (web interface)
     action: str = ""   # KEPT (existing tag) | WRITE (high found) | REVIEW (medium only) | NONE (nothing found) | SKIP (not editable)
     detail: str = ""
@@ -402,6 +404,8 @@ def plan(entries: list[dict], mb: MusicBrainz, progress=None, out: list | None =
                     continue
                 r.chosen = selected(r.suggestions)
                 r.candidates = medium_candidates(r.suggestions)
+                have = {s.genre for s in r.suggestions if s.confidence in ("high", "medium")}
+                r.lastfm = [(g, c) for g, c in lastfm_genre.lookup(mb, primary_artist(r.artist), clean_title(r.title)) if g not in have]
                 if r.existing:
                     # kept unless the user edits it in the web interface
                     r.action, r.detail = "KEPT", "genre tag already set (kept unless you edit it)"

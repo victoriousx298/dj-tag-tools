@@ -48,6 +48,7 @@
   .gc.high { border-color:var(--ok); } .gc.high.on { background:var(--okbg); color:var(--ok); }
   .gc.medium { border-color:var(--warn); border-style:dashed; } .gc.medium.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }
   .gc.wsong { border-color:var(--warn); border-style:dashed; } .gc.wsong.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }   /* legend: “confirmed” green, dashed */
+  .gc.lfm { border-color:var(--warn); border-style:dashed; } .gc.lfm.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }   /* Last.fm tag: suggestion only */
   .gc.wart { border-color:var(--warn); border-style:dashed; font-style:italic; } .gc.wart.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }   /* legend: amber dashed = lower confidence */
   button.wiki { padding:2px 9px; font-size:13px; } .wikiline { font-size:13px; margin-top:3px; }
   .gc.custom { border-color:var(--ok); } .gc.custom.on { background:var(--okbg); color:var(--ok); }
@@ -144,7 +145,7 @@
   .dur.tg.qmid { font-size:13px; padding:0 7px; margin-left:4px; }
   /* genre cards */
   .gc { opacity:1 !important; border-width:1.5px; }
-  .gc.on, .gc.custom.on, .gc.medium.on, .gc.wsong.on, .gc.wart.on, .gc.high.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }
+  .gc.on, .gc.custom.on, .gc.medium.on, .gc.wsong.on, .gc.wart.on, .gc.lfm.on, .gc.high.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }
   .gc.on::before { content:var(--wi); }
   .gc.kept.on, .gc.locked { background:var(--graybg); color:var(--fg); border-color:var(--line); border-style:solid; }
   .gc.kept.on::before, .gc.locked::before { content:none; }
@@ -440,10 +441,12 @@ function initRow(r) {
       const have = r.genre.existing.split(",").map(x => x.trim()).filter(Boolean), low = have.map(x => x.toLowerCase());
       S.cards[r.index] = [...have.map(n => ({name: n, kind: "kept", votes: 0, on: true})),
                           ...[...r.genre.high, ...r.genre.medium].filter(g => !low.includes(g.genre.toLowerCase()))
-                            .map(g => ({name: g.genre, kind: g.votes !== undefined && r.genre.high.includes(g) ? "high" : "medium", votes: g.votes, on: false}))];
+                            .map(g => ({name: g.genre, kind: g.votes !== undefined && r.genre.high.includes(g) ? "high" : "medium", votes: g.votes, on: false})),
+                          ...(r.genre.lastfm || []).filter(g => !low.includes(g.genre.toLowerCase())).map(g => ({name: g.genre, kind: "lfm", votes: 0, on: false}))];
     } else if (r.genre && r.genre.editable)
       S.cards[r.index] = [...r.genre.high.map(g => ({name: g.genre, kind: "high", votes: g.votes, on: true})),
-                          ...r.genre.medium.map(g => ({name: g.genre, kind: "medium", votes: g.votes, on: g.on}))];
+                          ...r.genre.medium.map(g => ({name: g.genre, kind: "medium", votes: g.votes, on: g.on})),
+                          ...(r.genre.lastfm || []).map(g => ({name: g.genre, kind: "lfm", votes: 0, on: false}))];
   }
 }
 // what the user could lose: a signature of every selection / edit, compared with the state right after the preview was built
@@ -995,7 +998,7 @@ function genreCell(r, locked) {
   const cards = S.cards[r.index], box = el("div", {class: "cards"});
   cards.forEach(c => {
     const card = el("span", {class: `gc ${c.kind}${c.on ? " on" : ""}${locked ? " locked" : ""}`,
-                             title: c.kind === "wsong" ? `from the Wikipedia page of this song${c.src ? " (" + c.src + ")" : ""}` : c.kind === "wart" ? `from the Wikipedia page of the ARTIST${c.src ? " (" + c.src + ")" : ""}: lower confidence` : c.kind === "kept" ? "current tag: click to remove it" : c.kind === "high" ? `high confidence, ${c.votes} votes` : c.kind === "medium" ? `medium confidence, ${c.votes} votes` : "added by you"},
+                             title: c.kind === "lfm" ? "Last.fm tag: a suggestion, click to take it" : c.kind === "wsong" ? `from the Wikipedia page of this song${c.src ? " (" + c.src + ")" : ""}` : c.kind === "wart" ? `from the Wikipedia page of the ARTIST${c.src ? " (" + c.src + ")" : ""}: lower confidence` : c.kind === "kept" ? "current tag: click to remove it" : c.kind === "high" ? `high confidence, ${c.votes} votes` : c.kind === "medium" ? `medium confidence, ${c.votes} votes` : "added by you"},
                     c.name, c.votes ? el("small", {}, c.votes) : null);
     if (!locked && c.kind === "custom") {   // genres you added yourself can be deleted, not just unselected
       const x = el("span", {class: "gx", title: "delete this genre"}, "×");

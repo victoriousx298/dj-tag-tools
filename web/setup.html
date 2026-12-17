@@ -67,6 +67,12 @@
       <input type="text" id="contact" placeholder="you@example.com">
     </div>
 
+    <div class="field">
+      <label for="lastfm">Last.fm API key <span class="muted" style="font-weight:400">(optional)</span></label>
+      <p class="hint">Adds Last.fm tags as extra genre suggestions (never written without your click). Create a free key at <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">last.fm/api/account/create</a>; only the artist and title are sent to Last.fm.</p>
+      <input type="text" id="lastfm" placeholder="API key">
+    </div>
+
     <button class="primary" id="save">Save and start</button>
   </div>
 </main>
@@ -79,6 +85,7 @@ fetch("/api/setup").then(r => r.json()).then(s => {
   $("folder").value = s.music_folder || "";
   $("db").value = s.rekordbox_db || "";
   $("contact").value = s.contact || "";
+  $("lastfm").value = s.lastfm_key || "";
   if (s.rekordbox_detected && !s.configured) $("dbHint").innerHTML += " <b style='color:var(--ok)'>Found automatically.</b>";
   if (!s.rekordbox_detected && !s.rekordbox_db) $("dbHint").innerHTML += " <b>Not found automatically; use Browse…</b>";
 });
@@ -92,7 +99,7 @@ $("pickFolder").onclick = () => { showErr(""); pick("/api/setup/pick-folder", "f
 $("pickDb").onclick = () => { showErr(""); pick("/api/setup/pick-db", "db"); };
 $("save").onclick = async () => {
   showErr("");
-  const {ok, data} = await post("/api/setup/save", {music_folder:$("folder").value, rekordbox_db:$("db").value, contact:$("contact").value});
+  const {ok, data} = await post("/api/setup/save", {music_folder:$("folder").value, rekordbox_db:$("db").value, contact:$("contact").value, lastfm_key:$("lastfm").value});
   if (ok) location.href = "/"; else showErr(data.error || "Could not save.");
 };
 </script>

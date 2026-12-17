@@ -41,6 +41,7 @@ def state() -> dict:
         "rekordbox_detected": bool(settings.detect_rekordbox_db()),
         "music_folder": folder,
         "contact": s.get("contact", ""),
+        "lastfm_key": s.get("lastfm_key", ""),
     }
 
 
@@ -70,6 +71,7 @@ def handle_post(h, u, q, raw: bytes, on_saved=None) -> bool:
         db = str(body.get("rekordbox_db") or "").strip()
         folder = str(body.get("music_folder") or "").strip()
         contact = str(body.get("contact") or "").strip()
+        lastfm_key = str(body.get("lastfm_key") or "").strip()
         if db and not Path(db).expanduser().is_file():
             h._json(400, {"error": f"Rekordbox database not found: {db}"})
             return True
@@ -78,7 +80,7 @@ def handle_post(h, u, q, raw: bytes, on_saved=None) -> bool:
             return True
         settings.save({"rekordbox_db": str(Path(db).expanduser()) if db else "",
                        "music_folder": str(Path(folder).expanduser()) if folder else "",
-                       "contact": contact, "setup_done": True})
+                       "contact": contact, "lastfm_key": lastfm_key, "setup_done": True})
         if on_saved:
             on_saved()
         h._json(200, {"ok": True})
