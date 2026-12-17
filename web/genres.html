@@ -35,11 +35,11 @@
   .chip { padding:4px 10px; border-radius:999px; background:var(--bg); border:1px solid var(--line); font-size:13px; }
   .tools { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
   table { width:100%; border-collapse:collapse; font-size:14px; }
-  th { text-align:left; font-weight:600; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; border-bottom:1px solid var(--line); padding:6px 8px; }
+  th { text-align:left; font-weight:600; color:var(--muted); font-size:13px; text-transform:uppercase; letter-spacing:.04em; border-bottom:1px solid var(--line); padding:6px 8px; }
   td { padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
   td.n { color:var(--muted); width:34px; }
   .track b { display:block; } .track span, .muted { color:var(--muted); font-size:13px; }
-  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; margin:2px 4px 2px 0; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:13px; margin:2px 4px 2px 0; }
   .ok { background:var(--okbg); color:var(--ok); } .failed { background:var(--badbg); color:var(--bad); }
   .skip { color:var(--muted); }
   /* genre cards */
@@ -54,7 +54,7 @@
   .gc .gx { margin-left:6px; padding:0 3px; border-radius:4px; font-weight:bold; opacity:.7; } .gc .gx:hover { opacity:1; background:rgba(128,128,128,.3); }
   .gc.dragging { opacity:.35; } .gc.dropt { box-shadow:-3px 0 0 var(--accent); }
   .addg { width:130px; padding:3px 8px; font-size:13px; }
-  .legend { color:var(--muted); font-size:12.5px; margin:0 0 10px; }
+  .legend { color:var(--muted); font-size:13px; margin:0 0 10px; }
   .diff { font-size:13px; margin:2px 0; } .diff del { color:var(--bad); } .diff ins { color:var(--ok); text-decoration:none; }
   .apply { position:sticky; bottom:12px; display:flex; gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap;
            background:var(--card); border:1px solid var(--accent); border-radius:12px; padding:12px 16px; box-shadow:0 6px 24px rgba(0,0,0,.15); }
@@ -80,7 +80,7 @@
   .tg.mb { background:transparent; color:var(--muted); border:1.5px dashed var(--line); }
   .tg.mb.same { color:var(--ok); border-color:var(--ok); }
   .tg.mb.diff { color:var(--warn); border-color:var(--warn); }
-  .tag-label { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-right:4px; }
+  .tag-label { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-right:4px; }
   .mbrow { margin-top:3px; }
   td.fit { white-space:nowrap; width:1%; }   /* BPM and Year: just wide enough for checkbox + chips on one line */
   /* audio player */
@@ -89,27 +89,27 @@
   .player button { padding:5px 11px; }
   .player .np { flex:1 1 160px; min-width:120px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
   .player input[type=range] { flex:2 1 220px; min-width:140px; }
-  .player .time { font-variant-numeric:tabular-nums; font-size:12.5px; color:var(--muted); min-width:84px; text-align:right; }
-  .player .keys { flex-basis:100%; font-size:11.5px; color:var(--muted); }
-  button.play { padding:0 7px; font-size:12px; line-height:22px; margin-right:6px; border-radius:50%; }
+  .player .time { font-variant-numeric:tabular-nums; font-size:13px; color:var(--muted); min-width:84px; text-align:right; }
+  .player .keys { flex-basis:100%; font-size:13px; color:var(--muted); }
+  button.play { padding:0 7px; font-size:13px; line-height:22px; margin-right:6px; border-radius:50%; }
   button.play.on { background:var(--accent); color:#fff; border-color:var(--accent); }
   tr.flag td { background:color-mix(in srgb, var(--warn) 9%, transparent); } tr.flag td:first-child { box-shadow:inset 4px 0 0 var(--warn); }
-  .flagb { display:inline-block; margin-left:6px; padding:0 7px; border-radius:6px; background:var(--warnbg); color:var(--warn); border:1px solid var(--warn); font-size:12px; font-style:normal; font-weight:600; }
+  .flagb { display:inline-block; margin-left:6px; padding:0 7px; border-radius:6px; background:var(--warnbg); color:var(--warn); border:1px solid var(--warn); font-size:13px; font-style:normal; font-weight:600; }
   tr.playing td { background:var(--keepbg); }
-  .cbar { justify-content:flex-end; } .mergeb { font-size:12px; padding:2px 9px; border-radius:99px; border:1px dashed var(--warn, #8a5a00); color:var(--warn, #8a5a00); background:transparent; cursor:pointer; }
+  .cbar { justify-content:flex-end; } .mergeb { font-size:13px; padding:2px 9px; border-radius:99px; border:1px dashed var(--warn, #8a5a00); color:var(--warn, #8a5a00); background:transparent; cursor:pointer; }
 </style>
 <link rel="stylesheet" href="/ui.css">
 <script src="/ui.js"></script>
 <style>
   table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
   td.n { text-align:right; font-variant-numeric:tabular-nums; } tr.chg td { background:var(--warnbg); } tr.del td { background:var(--badbg); }
-  .hint { color:var(--muted); font-size:13px; } .pill { font-size:12px; padding:1px 7px; border-radius:99px; background:var(--okbg); color:var(--ok); }
+  .hint { color:var(--muted); font-size:13px; } .pill { font-size:13px; padding:1px 7px; border-radius:99px; background:var(--okbg); color:var(--ok); }
   .pill.un { background:var(--graybg); color:var(--gray); } input.to { width:100%; min-width:200px; }
   .gctl { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
   .grp { border:1px solid var(--line); border-radius:10px; padding:8px 12px; margin:8px 0; }
   .grp .v { display:grid; grid-template-columns:22px minmax(120px,1fr) 90px 250px; gap:8px; align-items:center; padding:2px 0; }
   .grp .v .c { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; } .grp .v.ok b { color:var(--ok); }
-  .grp .v .virt { color:var(--muted); font-size:12px; font-weight:normal; } tr.gstart td { border-top:2px solid var(--line); }
+  .grp .v .virt { color:var(--muted); font-size:13px; font-weight:normal; } tr.gstart td { border-top:2px solid var(--line); }
   .ex td { font-size:13px; } .old { color:var(--muted); text-decoration:line-through; }
 </style>
 </head>

@@ -123,6 +123,7 @@ class MusicBrainz:
         self.ua = f"{ua} ( {contact} )" if contact else f"{ua} (personal-use script)"
         self.verbose = verbose
         self._last = 0.0
+        self.interval = MIN_INTERVAL
         self._conn: Optional[http.client.HTTPSConnection] = None
         self.requests = 0
         self._genres: Optional[set[str]] = None
@@ -154,17 +155,19 @@ class MusicBrainz:
             body = row[0]
         else:
             body = None
-            for attempt in range(6):
-                wait = MIN_INTERVAL - (time.monotonic() - self._last)
+            for attempt in range(8):
+                wait = self.interval - (time.monotonic() - self._last)
                 if wait > 0:
                     time.sleep(wait)
                 self._last = time.monotonic()
                 try:
                     body = self._fetch(url)
                     self.requests += 1
+                    self.interval = max(MIN_INTERVAL, self.interval - 0.05)
                     break
                 except urllib.error.HTTPError as e:
-                    if e.code in (429, 503) and attempt < 5:
+                    if e.code in (429, 503) and attempt < 7:
+                        self.interval = min(self.interval + 0.3, 3.0)   # MusicBrainz is throttling: slow down for the rest of the run
                         # MusicBrainz says how long to wait (usually 1 s); a fixed 3-9 s back-off made every lookup slow
                         try:
                             ra = float(e.headers.get("Retry-After", "") or 0)
@@ -394,7 +397,8 @@ def plan(entries: list[dict], mb: MusicBrainz, progress=None, out: list | None =
                 try:
                     r.suggestions = suggest(mb, r.artist, r.title)
                 except (urllib.error.URLError, TimeoutError) as ex:
-                    r.action, r.detail = "SKIP", f"lookup failed: {ex}"
+                    # MusicBrainz busy: the row stays editable (no suggestions), never blocked
+                    r.action, r.detail = "NONE", f"MusicBrainz busy, no suggestions ({ex})"
                     continue
                 r.chosen = selected(r.suggestions)
                 r.candidates = medium_candidates(r.suggestions)
