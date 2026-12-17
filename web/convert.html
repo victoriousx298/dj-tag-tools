@@ -13,9 +13,9 @@
   }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
-  main { max-width:1280px; margin:0 auto; padding:28px 20px 110px; transition:margin-right .15s; }
+  main { max-width:none; margin:0 auto; padding:28px 24px 110px; transition:margin-right .15s; min-width:0; }
   body.side main { margin-right:380px; }
-  #sideTab { position:fixed; right:0; top:90px; z-index:6; border-radius:8px 0 0 8px; padding:8px 10px; }
+  #sideTab { position:fixed; right:0; top:50%; z-index:6; border-radius:8px 0 0 8px; padding:8px 10px; }
   h1 { font-size:22px; margin:0 0 4px; } .sub { color:var(--muted); margin:0 0 20px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
   input[type=text] { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); width:100%; min-width:0; }
@@ -81,7 +81,7 @@
 <main>
   <nav class="topnav" data-page="import"></nav>
   <h1>Import</h1>
-  <p class="sub">WAV → 320 kbps CBR MP3 (the WAV goes to the Trash after the MP3 is verified), then set the Artist tag (“A/B” → “A, B”) and name every MP3 “ARTIST - TITLE.mp3” from it. You see a preview first; nothing changes until you press “Apply”.</p>
+  <p class="sub">Pick the folder with your new downloads. You check each track first; on <b>Apply</b> WAVs become 320 kbps MP3s and files are named “Artist - Title”.</p>
 
   <div class="card">
     <div class="row">
@@ -125,7 +125,7 @@
       <label class="row" style="gap:6px"><input type="checkbox" id="selAll" checked> select all changes</label>
       <span class="muted" id="qstat"></span><span class="muted">Click a row for details. Edit artist, title or filename inline (purple = edited).</span>
     </div>
-    <div class="card" style="padding:6px 10px"><table>
+    <div class="card" style="padding:6px 10px;overflow-x:auto"><table>
       <thead><tr><th data-label="Select"></th><th data-off>#</th><th>File → new filename</th><th>Title</th><th>Artist</th><th data-label="Length" title="Track length. Amber = shorter than 1 minute or longer than 10 minutes.">Length</th><th title="Bitrate; the frequency cutoff is shown below">Bitrate</th><th data-off>Action</th></tr></thead>
       <tbody id="rows"></tbody></table></div>
   </div>
@@ -164,7 +164,7 @@ $("scan").onclick = scan;
 $("path").addEventListener("keydown", e => { if (e.key === "Enter") scan(); });
 
 async function scan() {
-  showError(""); $("results").classList.add("hidden"); $("applybar").classList.add("hidden"); closeSide();
+  showError(""); $("results").classList.add("hidden"); $("applybar").classList.add("hidden"); closeSide(); showSide();
   S.edits = {}; S.sel = new Set(); S.results = {}; S.done = false; $("next").classList.add("hidden"); NX.spotify = null; NX.music = false; $("nSpotify").textContent = "Update Spotify playlists…"; $("nMusic").textContent = "Add to Music";
   $("scan").disabled = true; $("progress").classList.remove("hidden");
   try {
@@ -220,7 +220,7 @@ function visible(r) {
          (f === "wav" && r.kind === "wav") || (f === "low" && r.kind === "mp3" && r.bitrate && r.bitrate < 320000);
 }
 function render() {
-  $("results").classList.remove("hidden");
+  $("results").classList.remove("hidden"); showSide();
   $("rows").innerHTML = S.rows.map(r => {
     const rel = r.rel.includes("/") ? r.rel.slice(0, r.rel.lastIndexOf("/") + 1) : "";
     const low = r.kind === "mp3" && r.bitrate && r.bitrate < 320000;
@@ -531,9 +531,15 @@ function showProblems(list) {
 // ---- sidebar -----------------------------------------------------------
 function markSide() { S.rows.forEach(r => $("tr" + r.id).classList.toggle("sel", S.active === r.id)); }
 // open by default, except on narrow screens; the choice is remembered
+// the sidebar only shows next to the track table, never over the folder card
+let sideOpen = false;
 function setSide(open, remember = true) {
-  document.body.classList.toggle("side", open); $("side").classList.toggle("hidden", !open); $("sideTab").classList.toggle("hidden", open);
+  sideOpen = open; showSide();
   if (remember) localStorage.setItem("djside", open ? "1" : "0");
+}
+function showSide() {
+  const has = !$("results").classList.contains("hidden"), on = sideOpen && has;
+  document.body.classList.toggle("side", on); $("side").classList.toggle("hidden", !on); $("sideTab").classList.toggle("hidden", on || !has);
 }
 function clearSelection() { S.active = -1; if (S.rows.length) markSide(); $("sideName").textContent = "Details";
   $("sideBody").innerHTML = '<p class="muted">Click a track to see all its tags, cover art and audio details here.</p>'; }

@@ -567,7 +567,7 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if setup_web.handle_get(self, u, parse_qs(u.query)):
             return
-        if u.path in ("/", "/bpm", "/index.html", "/convert", "/convert.html", "/genres", "/queue") and not settings.is_configured():
+        if u.path in ("/", "/bpm", "/index.html", "/convert", "/convert.html", "/genres", "/queue", "/tools", "/tools/genres") and not settings.is_configured():
             self.send_response(302)  # first run: go to the setup page
             self.send_header("Location", "/setup")
             self.send_header("Content-Length", "0")
@@ -600,7 +600,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"genres": MUSIC_CACHE["names"]})
             except SystemExit as e:
                 return self._json(500, {"error": str(e.code)})
-        if u.path == "/genres":
+        if u.path in ("/genres", "/tools/genres"):
             return self._send(200, GENRES_PAGE.read_bytes(), "text/html; charset=utf-8")
         if u.path == "/api/genretool/scan":  # reads every track's genre from Music; only runs when asked for
             try:

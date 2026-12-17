@@ -13,7 +13,7 @@
   }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
-  main { max-width:1200px; margin:0 auto; padding:28px 20px 90px; }
+  main { max-width:none; margin:0 auto; padding:28px 24px 90px; }
   h1 { font-size:22px; margin:0 0 4px; } .sub { color:var(--muted); margin:0 0 20px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
   .tabs { display:flex; gap:6px; margin-bottom:14px; }
@@ -115,9 +115,9 @@
 </head>
 <body>
 <main>
-  <nav class="topnav" data-page="genres"></nav>
+  <nav class="topnav" data-page="tools" data-sub="genres"></nav>
   <h1>Genres Cleanup</h1>
-  <p class="sub">Reads the comma-separated Genre field of your Music (iTunes) library, lists every single genre with its track count, and lets you rename, merge or remove them. Nothing is read until you press the button, and nothing is written until you apply.</p>
+  <p class="sub">Lists every genre in your Music library with its track count, so you can rename, merge or remove them. Nothing changes until you apply.</p>
 
   <div class="card">
     <div class="gctl" style="margin:0"><button class="primary" id="scan">Read genres from Music</button><span class="muted" id="scanNote"></span></div>

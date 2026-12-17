@@ -13,12 +13,14 @@ from datetime import date
 from pathlib import Path
 
 import music_app
+import playlist_tool
 import settings
 import spotify_client as sp
 import track_match
 
 ROOT = Path(__file__).resolve().parent
 PAGE = ROOT / "web" / "queue.html"
+TOOLS_PAGE = ROOT / "web" / "tools.html"
 RETRY_FILE = ROOT / ".spotify_retry.json"
 _LOCK = threading.Lock()
 _CACHE: dict = {"at": 0.0, "data": None}   # the playlists, read again after 60 s or after a move
@@ -132,6 +134,8 @@ def handle_get(h, u, q) -> bool:
     try:
         if p == "/queue":
             h._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif p == "/tools":
+            h._send(200, TOOLS_PAGE.read_bytes(), "text/html; charset=utf-8")
         elif p == "/spotify/login":
             h.send_response(302); h.send_header("Location", sp.login_url(_port(h))); h.send_header("Cache-Control", "no-store")
             h.send_header("Content-Length", "0"); h.end_headers()
@@ -158,7 +162,7 @@ def handle_get(h, u, q) -> bool:
 
 def handle_post(h, u, q, raw: bytes, convert_jobs: dict) -> bool:
     p = u.path
-    if not (p.startswith("/api/queue/") or p == "/api/convert/music-import"):
+    if not (p.startswith("/api/queue/") or p.startswith("/api/tools/") or p == "/api/convert/music-import"):
         return False
     try:
         body = json.loads(raw or b"{}")
@@ -174,6 +178,19 @@ def handle_post(h, u, q, raw: bytes, convert_jobs: dict) -> bool:
                                            for k, v in sp.DEFAULT_PLAYLISTS.items()}
             settings.save(up); _CACHE["data"] = None
             h._json(200, status(h))
+        elif p == "/api/tools/read":   # {text} or {url} -> {entries: [{artist, title}]}
+            try:
+                h._json(200, {"entries": playlist_tool.read(str(body.get("text") or ""), str(body.get("url") or ""))})
+            except ValueError as e:
+                h._json(400, {"error": str(e)})
+        elif p == "/api/tools/search":   # {entries: [...]} (a few at a time) -> {results: [...]}
+            h._json(200, {"results": [playlist_tool.search(e) for e in (body.get("entries") or [])[:20]
+                                      if isinstance(e, dict) and e.get("title")]})
+        elif p == "/api/tools/create":   # {name, uris, description} -> {url, ...}
+            try:
+                h._json(200, playlist_tool.create(str(body.get("name") or ""), list(body.get("uris") or []), str(body.get("description") or "")))
+            except ValueError as e:
+                h._json(400, {"error": str(e)})
         elif p == "/api/queue/logout":
             sp.logout(); h._json(200, status(h))
         elif p == "/api/queue/retry":   # {uris: [...]} or {all: true}: Problem tracks back into the queue (not the playlist)

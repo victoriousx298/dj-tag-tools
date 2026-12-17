@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DJ Tag Tools · More Tools</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --fg:#1d1d1b; --muted:#6b6b66; --line:#e1e1dc; --accent:#2f5bea;
+          --ok:#1d7a46; --okbg:#e3f4ea; --warn:#8a5a00; --warnbg:#fdf0d5; --bad:#b3261e; --badbg:#fbe4e2; --keep:#1c5fa8; --keepbg:#e1eefb; --gray:#5f6672; --graybg:#eceef1; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141413; --card:#1e1e1c; --fg:#ecece8; --muted:#9a9a93; --line:#33332f; --accent:#7c9bff;
+            --ok:#6fd49b; --okbg:#173326; --warn:#f0c15c; --warnbg:#3a2e12; --bad:#ff8a80; --badbg:#3d1c1a; --keep:#7db4f0; --keepbg:#16293d; --gray:#a3a9b3; --graybg:#272a30; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  main { max-width:none; margin:0 auto; padding:28px 24px 90px; }
+  h1 { margin:0 0 4px; } .sub { color:var(--muted); margin:0 0 20px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  textarea, input[type=text], select { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); min-width:0; }
+  textarea { width:100%; min-height:170px; resize:vertical; font-size:14px; }
+  textarea.over { border-color:var(--accent); background:var(--keepbg); }
+  button { font:inherit; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); padding:8px 14px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .muted { color:var(--muted); } .hidden { display:none !important; }
+  .err { background:var(--badbg); color:var(--bad); border-radius:8px; padding:10px 12px; margin:10px 0; white-space:pre-wrap; }
+  .bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin:10px 0 6px; } .bar > div { height:100%; background:var(--accent); width:0; transition:width .3s; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; font-weight:600; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; border-bottom:1px solid var(--line); padding:6px 8px; }
+  td { padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  td.n { color:var(--muted); width:34px; }
+  td select { max-width:100%; width:100%; font-size:13px; padding:4px 6px; }
+  tr.off td { opacity:.45; }
+  .b { display:inline-block; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .b.ok { background:var(--okbg); color:var(--ok); } .b.maybe { background:var(--warnbg); color:var(--warn); } .b.none { background:var(--badbg); color:var(--bad); }
+  .done { background:var(--okbg); border:1px solid var(--ok); border-radius:10px; padding:14px; }
+  .done input { width:min(560px,100%); }
+  a { color:var(--accent); }
+</style>
+<link rel="stylesheet" href="/ui.css">
+<script src="/ui.js"></script>
+</head>
+<body>
+<main>
+  <nav class="topnav" data-page="tools" data-sub="playlist"></nav>
+  <h1>Create Spotify Playlist</h1>
+  <p class="sub">Paste or drop a track list, or a link to a page with one (a chart, a DJ set, a tracklist). Check the matches, name the playlist, done: it is created as a <b>public</b> playlist in your Spotify account.</p>
+  <div class="err hidden" id="error"></div>
+  <div class="card hidden" id="login"><b>Spotify is not connected yet.</b> Connect it once on the <a href="/queue">Queue tab</a>.</div>
+
+  <div class="card" id="input">
+    <h2>1. Track list</h2>
+    <textarea id="text" spellcheck="false" placeholder="One track per line, for example&#10;Wham! - Last Christmas&#10;2. Mariah Carey – All I Want For Christmas Is You&#10;&#10;or a link: https://…"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="find">Find tracks on Spotify</button>
+      <span class="muted" style="font-size:13px">Lines like “Artist - Title”, “1. Artist – Title” or “Title by Artist”. Drop a .txt file or a link onto the box.</span>
+    </div>
+    <div id="progress" class="hidden"><div class="bar"><div id="barFill"></div></div><span class="muted" id="progressText"></span></div>
+  </div>
+
+  <div class="card hidden" id="results">
+    <h2>2. Check the matches</h2>
+    <p class="muted" id="sum" style="margin:0 0 10px"></p>
+    <table><thead><tr><th></th><th>#</th><th>From your list</th><th>Spotify track</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+
+  <div class="card hidden" id="make">
+    <h2>3. Create the playlist</h2>
+    <div class="row"><input type="text" id="name" placeholder="Playlist name" style="width:min(420px,100%)"><button class="primary" id="create">Create public playlist</button><span class="muted" id="makeNote"></span></div>
+    <div class="done hidden" id="done" style="margin-top:14px">
+      <b id="doneText"></b>
+      <div class="row" style="margin-top:8px"><input type="text" id="link" readonly><button id="copy">Copy link</button><a id="open" href="#" target="_blank" rel="noopener">Open in Spotify</a></div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id), esc = UI.esc;
+const H = {"X-DJ-Tools": "1", "Content-Type": "application/json"};
+let R = [];   // [{artist, title, track, sure, others, on, pick}]
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: H, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const err = m => { $("error").textContent = m || ""; $("error").classList.toggle("hidden", !m); };
+const dur = s => s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
+const label = t => `${t.artists.join(", ")} – ${t.name} (${dur(t.seconds)})`;
+
+async function find() {
+  err(""); const text = $("text").value.trim();
+  if (!text) return err("Paste a track list or a link first.");
+  $("find").disabled = true; $("progress").classList.remove("hidden"); $("barFill").style.width = "3%";
+  $("progressText").textContent = /^https?:\/\//.test(text) ? "Reading the page…" : "Reading the list…";
+  try {
+    const {entries} = await api("/api/tools/read", {text});
+    if (!entries.length) throw new Error("No tracks found. Use one “Artist - Title” per line, or a page that lists the tracks.");
+    R = [];
+    for (let i = 0; i < entries.length; i += 5) {
+      $("progressText").textContent = `Searching Spotify… ${i}/${entries.length}`;
+      $("barFill").style.width = (100 * i / entries.length) + "%";
+      const {results} = await api("/api/tools/search", {entries: entries.slice(i, i + 5)});
+      R.push(...results.map(x => ({...x, on: !!x.track, pick: x.track ? x.track.uri : ""})));
+      render();
+    }
+    if (!$("name").value && /^https?:\/\//.test(text)) $("name").focus();
+  } catch (e) { err(e.message); }
+  finally { $("find").disabled = false; $("progress").classList.add("hidden"); }
+}
+function render() {
+  $("results").classList.remove("hidden"); $("make").classList.remove("hidden");
+  $("rows").innerHTML = R.map((x, i) => {
+    const opts = [x.track, ...(x.others || [])].filter(Boolean);
+    const st = !x.track ? `<span class="b none">not found</span>` : x.sure ? `<span class="b ok">✓</span>` : `<span class="b maybe" title="Check: close, but not exactly the same">?</span>`;
+    return `<tr class="${x.on ? "" : "off"}"><td><input type="checkbox" data-on="${i}"${x.on ? " checked" : ""}${opts.length ? "" : " disabled"}></td><td class="n">${i + 1}</td>` +
+      `<td>${esc(x.artist)} – ${esc(x.title)}</td><td>${opts.length ? `<select data-pick="${i}">${opts.map(t => `<option value="${esc(t.uri)}"${t.uri === x.pick ? " selected" : ""}>${esc(label(t))}</option>`).join("")}</select>` : '<span class="muted">–</span>'}</td><td>${st}</td></tr>`;
+  }).join("");
+  const n = R.filter(x => x.on && x.pick).length, nf = R.filter(x => !x.track).length, mb = R.filter(x => x.track && !x.sure).length;
+  $("sum").textContent = `${R.length} tracks in the list · ${n} will be added` + (mb ? ` · ${mb} to check (?)` : "") + (nf ? ` · ${nf} not on Spotify` : "");
+  $("create").disabled = !n;
+}
+$("rows").onchange = e => {
+  const t = e.target;
+  if (t.dataset.on !== undefined) R[+t.dataset.on].on = t.checked;
+  if (t.dataset.pick !== undefined) { const x = R[+t.dataset.pick]; x.pick = t.value; x.sure = true; x.on = true; }
+  render();
+};
+$("find").onclick = find;
+$("create").onclick = async () => {
+  err(""); const name = $("name").value.trim();
+  if (!name) { $("name").focus(); return err("Give the playlist a name."); }
+  const uris = R.filter(x => x.on && x.pick).map(x => x.pick);
+  const src = $("text").value.trim();
+  $("create").disabled = true; $("makeNote").textContent = "Creating…";
+  try {
+    const j = await api("/api/tools/create", {name, uris, description: /^https?:\/\/\S+$/.test(src) ? `Made from ${src}` : ""});
+    $("done").classList.remove("hidden"); $("doneText").textContent = `“${j.name}” is on Spotify with ${j.count} tracks.`;
+    $("link").value = j.url; $("open").href = j.url; $("makeNote").textContent = "";
+  } catch (e) { err(e.message); $("makeNote").textContent = ""; }
+  finally { $("create").disabled = false; }
+};
+$("copy").onclick = () => navigator.clipboard.writeText($("link").value).then(() => UI.toast("Link copied"));
+$("link").onclick = () => $("link").select();
+// drop a .txt file or a link onto the box
+const ta = $("text");
+ta.addEventListener("dragover", e => { e.preventDefault(); ta.classList.add("over"); });
+ta.addEventListener("dragleave", () => ta.classList.remove("over"));
+ta.addEventListener("drop", async e => {
+  e.preventDefault(); ta.classList.remove("over");
+  const f = e.dataTransfer.files[0];
+  ta.value = f ? await f.text() : (e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain"));
+});
+fetch("/api/queue/status").then(r => r.json()).then(st => {
+  const ok = st.client_id && st.logged_in;
+  $("login").classList.toggle("hidden", !!ok); $("find").disabled = !ok;
+}).catch(() => {});
+</script>
+</body>
+</html>

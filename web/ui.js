@@ -1,6 +1,7 @@
 // Shared page helpers: top navigation, (i) help popovers, toasts, keyboard sheet.
 (function () {
-  const PAGES = [["/queue", "Queue", "queue"], ["/", "Import", "import"], ["/bpm", "Track Editor", "bpm"], ["/genres", "Genres Cleanup", "genres"]];
+  const PAGES = [["/queue", "Queue", "queue"], ["/", "Import", "import"], ["/bpm", "Track Editor", "bpm"], ["/tools", "More Tools", "tools"]];
+  const SUB = {tools: [["/tools", "Create Spotify Playlist", "playlist"], ["/tools/genres", "Genres Cleanup", "genres"]]};
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   function nav() {
@@ -9,7 +10,8 @@
     const cur = el.dataset.page;
     el.innerHTML = `<div class="brand"><b>DJ Tag Tools</b><a href="/setup"${cur === "setup" ? ' class="on"' : ""}>⚙ Setup</a></div>` +
       (cur === "setup" ? "" : `<div class="tabs" role="tablist">${PAGES.map(([h, t, k]) =>
-        `<a href="${h}" role="tab" aria-selected="${k === cur}"${k === cur ? ' class="on"' : ""} data-k="${k}">${t}</a>`).join("")}</div>`);
+        `<a href="${h}" role="tab" aria-selected="${k === cur}"${k === cur ? ' class="on"' : ""} data-k="${k}">${t}</a>`).join("")}</div>`) +
+      (SUB[cur] ? `<div class="subtabs">${SUB[cur].map(([h, t, k]) => `<a href="${h}"${k === el.dataset.sub ? ' class="on" aria-current="page"' : ""}>${t}</a>`).join("")}</div>` : "");
   }
   // a number badge on a tab (e.g. unsaved changes); 0/empty removes it
   function badge(k, n) {
