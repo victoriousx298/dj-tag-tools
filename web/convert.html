@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DJ Tag Tools · Import</title>
+<title>DJ Tag Tools · Track Editor</title>
 <style>
   :root { --bg:#f6f6f4; --card:#fff; --fg:#1d1d1b; --muted:#6b6b66; --line:#e1e1dc; --accent:#2f5bea;
           --ok:#1d7a46; --okbg:#e3f4ea; --warn:#8a5a00; --warnbg:#fdf0d5; --bad:#b3261e; --badbg:#fbe4e2; --cust:#5b3fc4; --custbg:#ece7fb; --keep:#1c5fa8; --keepbg:#e1eefb; --gray:#5f6672; --graybg:#eceef1; }
@@ -80,11 +80,12 @@
 </head>
 <body>
 <main>
-  <nav class="topnav" data-page="import"></nav>
-  <h1>Import</h1>
+  <nav class="topnav" data-page="bpm"></nav>
+  <h1>Track Editor</h1>
   <p class="sub">Pick the folder with your new downloads. You check each track first; on <b>Apply</b> WAVs become 320 kbps MP3s and files are named “Artist - Title”.</p>
 
-  <div class="card">
+  <nav class="srctabs" aria-label="Source"><span class="tab on" aria-current="page">Import folder</span><a class="tab" href="/bpm#file">iTunes playlist file</a><a class="tab" href="/bpm#music">Music app (iTunes)</a><a class="tab" href="/bpm#rb">Rekordbox playlist</a></nav>
+  <div class="card srccard">
     <div class="row">
       <input type="text" id="path" style="flex:1;min-width:280px" spellcheck="false">
       <button id="pick">Choose folder…</button>
@@ -92,7 +93,7 @@
     </div>
     <div class="row" style="margin-top:10px;gap:18px">
       <label class="row" style="gap:6px"><input type="checkbox" id="rec" checked> include subfolders</label>
-      <span class="muted">Audio quality (frequency cutoff) is measured automatically in the background. Missing years are filled on the Track Editor tab.</span>
+      <span class="muted">Audio quality (frequency cutoff) is measured automatically in the background. Missing years are filled from the other sources above.</span>
     </div>
     <div id="progress" class="hidden"><div class="bar"><div id="barFill"></div></div><span class="muted" id="progressText"></span></div>
     <div class="err hidden" id="error"></div>

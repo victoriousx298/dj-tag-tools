@@ -131,3 +131,9 @@ kbd { border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; 
 .topnav .subtabs a.on { background:var(--fg); color:var(--bg); border-color:var(--fg); font-weight:600; }
 
 small { font-size:13px; }   /* nothing smaller than 13px */
+
+/* Track Editor: where the tracks come from (Import folder and the playlist sources) */
+.srctabs { display:flex; flex-wrap:wrap; gap:6px; position:relative; z-index:1; margin-bottom:-1px; }
+.srctabs .tab { font:inherit; color:var(--fg); text-decoration:none; border:1px solid var(--line); border-radius:8px 8px 0 0; background:var(--bg); padding:7px 14px; cursor:pointer; }
+.srctabs .tab.on { background:var(--card); border-bottom-color:var(--card); font-weight:600; }
+.card.srccard { max-width:860px; border-top-left-radius:0; }

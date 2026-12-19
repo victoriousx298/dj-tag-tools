@@ -168,9 +168,9 @@
   <h1>Track Editor</h1>
   <p class="sub">Copy BPM, years and genres into your MP3 tags, rate tracks and sort them into playlists. You always see a preview first; nothing is written until you press “Write”.</p>
 
-  <div class="card" id="setupCard">
+  <nav class="srctabs" aria-label="Source"><a class="tab" href="/">Import folder</a><button type="button" class="tab on" id="tabFile">iTunes playlist file</button><button type="button" class="tab" id="tabMusic">Music app (iTunes)</button><button type="button" class="tab" id="tabRb">Rekordbox playlist</button></nav>
+  <div class="card srccard" id="setupCard">
     <div class="setupsum"><span class="what" id="setupWhat"></span><button type="button" id="setupChange">Change</button></div>
-    <div class="tabs"><div class="tab on" id="tabFile">iTunes playlist file</div><div class="tab" id="tabMusic">Music app (iTunes)</div><div class="tab" id="tabRb">Rekordbox playlist</div></div>
     <div id="paneFile">
       <div class="drop" id="drop"><b id="fileLabel">Drop an iTunes playlist (.txt) here</b><br>or click to choose a file</div>
       <input type="file" id="file" accept=".txt,text/plain" class="hidden">
@@ -278,7 +278,8 @@ function setSource(s) {
   if (s === "music") loadTree().catch(() => {});
   updateRun();
 }
-$("tabFile").onclick = () => setSource("file"); $("tabRb").onclick = () => setSource("rb"); $("tabMusic").onclick = () => setSource("music");
+for (const [id, s] of [["tabFile", "file"], ["tabMusic", "music"], ["tabRb", "rb"]])
+  $(id).onclick = () => { history.replaceState(null, "", "#" + s); collapseSetup(false); setSource(s); };
 async function loadMusic(refresh) {
   const sel = $("mSelect"); $("mCount").textContent = "";
   if (!refresh) try {   // the names saved last time show at once, the list is then read again
@@ -1303,6 +1304,8 @@ $("csv").onclick = () => {
     r.cleanup?.changes.map(c => `${c.field}: ${c.old} -> ${c.new}`).join(" | "), r.cleanup?.result].map(esc).join(","));
   el("a", {href: URL.createObjectURL(new Blob([lines.join("\n")], {type: "text/csv"})), download: "dj-tag-tools-report.csv"}).click();
 };
+// opened from the Import folder tab: show the source that was clicked there
+if (["#music", "#rb"].includes(location.hash)) setSource(location.hash.slice(1));
 </script>
 <script src="/columns.js"></script>
 <script>DJColumns.init({table: document.querySelector("#rows").closest("table"), key: "track-editor"});</script>
