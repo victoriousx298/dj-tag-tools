@@ -7,6 +7,7 @@ Read-only: never touches the file. Results are cached in .quality_cache.json (ke
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -27,7 +28,26 @@ def ffmpeg_path() -> Optional[str]:
 
 
 def cutoff_hz(samples: np.ndarray) -> Optional[float]:
-    """Highest frequency (Hz) that still carries signal, from mono float samples at RATE."""
+    """Highest frequency (Hz) that still carries signal, from one channel of float samples at RATE."""
+    found = measure(samples)
+    return found[0] if found else None
+
+
+def _buried_edge(db: np.ndarray, freqs: np.ndarray) -> Optional[float]:
+    """A lowpass that later noise filled up again: a step down into a FLAT noise band (too small for a cliff)."""
+    kHz = int(1000 / (freqs[1] - freqs[0]))
+    best = None
+    for j in range(int(np.searchsorted(freqs, 11000)), int(np.searchsorted(freqs, 19100))):
+        above = db[j + kHz // 10: int(np.searchsorted(freqs, 21000))]
+        step = db[j - kHz: j].mean() - above[:kHz].mean()
+        flat = np.ptp([above[i:i + kHz // 2].mean() for i in range(0, len(above) - kHz // 2 + 1, kHz // 2)])
+        if step >= 12 and flat <= 4 and (best is None or step > best[0]):
+            best = (step, float(freqs[j]))
+    return best[1] if best else None
+
+
+def measure(samples: np.ndarray) -> Optional[tuple[float, bool]]:
+    """(cutoff in Hz, True if there is a clear edge) for one channel, or None if there is too little audio."""
     n = (len(samples) - NFFT) // (NFFT // 2) + 1
     if n < 8:
         return None
@@ -51,36 +71,44 @@ def cutoff_hz(samples: np.ndarray) -> Optional[float]:
     if len(cand):
         j = cand[np.argmax(drop[cand])]
         if drop[j] >= 15:
-            return float(freqs[j + w // 2])
+            return float(freqs[j + w // 2]), True
+    edge = _buried_edge(db, freqs)
+    if edge:
+        return edge, True
     # 2) no cliff: report the top of the signal above the noise floor (about the Nyquist limit for full-band files)
     floor = np.percentile(db[hi], 5)
     above = np.where((db > floor + 10) & hi)[0]
-    return float(freqs[above[-1]]) if len(above) else None
+    # nothing stands out above the floor: the spectrum is flat right up to the top
+    return float(freqs[above[-1]] if len(above) else freqs[-1]), False
 
 
 def analyse(path: str) -> dict:
-    """{'khz': 16.0, 'label': '16 kHz'} or {'error': ...}."""
+    """{'khz': 16.0, 'label': '16 kHz', 'soft': False} or {'error': ...}.
+    soft: the treble just fades out without a clear edge, so a low value says nothing about the encoding."""
     ff = ffmpeg_path()
     if not ff:
         return {"error": "ffmpeg not installed (brew install ffmpeg)"}
     try:
-        raw = subprocess.run([ff, "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+        raw = subprocess.run([ff, "-v", "error", "-i", path, "-vn", "-ac", "2", "-ar", str(RATE), "-f", "f32le", "-"],
                              capture_output=True, timeout=180, check=True).stdout
     except subprocess.CalledProcessError as e:
         return {"error": (e.stderr or b"decode failed").decode(errors="replace").strip()[:120]}
     except Exception as e:
         return {"error": f"{type(e).__name__}: {e}"}
-    hz = cutoff_hz(np.frombuffer(raw, dtype=np.float32))
-    if hz is None:
+    stereo = np.frombuffer(raw, dtype=np.float32)
+    # each channel on its own: mixing down can cancel treble that is really there
+    found = [m for m in (measure(stereo[0::2]), measure(stereo[1::2])) if m]
+    if not found:
         return {"error": "not enough audio"}
+    hz, hard = max(found)
     khz = round(hz / 500) * 0.5                                 # nearest 0.5 kHz
     full = khz >= 21.0
-    return {"khz": khz, "label": ("≥21 kHz" if full else f"{khz:g} kHz")}
+    return {"khz": khz, "label": ("≥21 kHz" if full else f"{khz:g} kHz"), "soft": not hard and not full}
 
 
 def _key(path: str) -> str:
     st = Path(path).stat()
-    return f"{path}|{st.st_size}|{int(st.st_mtime)}"
+    return f"2|{path}|{st.st_size}|{int(st.st_mtime)}"   # 2: version of the measurement
 
 
 def _load() -> dict:
@@ -100,5 +128,7 @@ def cached_analyse(path: str) -> dict:
     if "error" not in res:
         with _lock:
             c = _load(); c[key] = res
-            CACHE_FILE.write_text(json.dumps(c))
+            tmp = CACHE_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(c))
+            os.replace(tmp, CACHE_FILE)
     return res

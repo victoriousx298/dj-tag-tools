@@ -25,11 +25,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
+import artist_genres
 import backup_cleanup
 import convert_web
 import queue_web
 import genre_clean
 import genre_suggest as genre_tool
+import history
 import music_app
 import playlist_suggest
 import waveform
@@ -215,6 +217,17 @@ def year_tag(path) -> str:
     return _YTAG[key]
 
 
+def kbps(path) -> int:
+    """Bitrate of an MP3 in kbit/s (0 if unknown or not an MP3)."""
+    if not path or Path(path).suffix.lower() != ".mp3":
+        return 0
+    try:
+        from mutagen.mp3 import MP3
+        return round(MP3(path).info.bitrate / 1000)
+    except Exception:
+        return 0
+
+
 def media_info(path) -> tuple[str, float | None]:
     """(file extension, playtime in seconds or None); cached because rows_json() runs on every poll."""
     if not path:
@@ -257,6 +270,9 @@ class Job:
         self.genre_rows: list = []
         self.year_rows: list = []
         self.clean_rows: list = []
+        self.snaps: dict = {}   # path -> tag values at preview time (to refuse a write if they changed)
+        self.stale: list[str] = []
+        self.artists: dict = {}   # your own genre tags by artist (Music app), for suggestions
         self.backup_dir = ""
         self.quality: dict[int, dict] = {}   # row index -> cutoff result, filled in by a background thread
         self.q_done = self.q_total = 0
@@ -269,7 +285,7 @@ class Job:
     # ---- serialisation ------------------------------------------------
     def to_json(self) -> dict:
         d = {"id": self.id, "state": self.state, "message": self.message, "done": self.done,
-             "total": self.total, "error": self.error, "backup_dir": self.backup_dir,
+             "total": self.total, "error": self.error, "backup_dir": self.backup_dir, "stale": self.stale,
              "want": {"bpm": self.want_bpm, "genre": self.want_genre, "year": self.want_year, "cleanup": self.want_cleanup, "quality": self.want_quality, "length": True, "ytag": not self.want_year, "rating": self.from_music, "plist": self.from_music},
              "max_genres": MAX_GENRES, "src_total": self.src_total, "src_loaded": min(self.src_loaded, self.src_total),
              "more_running": self.more_running, "more_error": self.more_error, "page_size": PAGE_SIZE, "q_running": self.q_running, "q_done": self.q_done, "q_total": self.q_total}
@@ -298,6 +314,7 @@ class Job:
                 row["pid"], row["rating"], row["gtag"], row["btag"] = e["PersistentID"], e.get("Rating", 0), e.get("Genre", ""), e.get("Bpm", 0)
             row["added"] = e.get("Added", "")
             row["quality"] = self.quality.get(i + 1)
+            row["kbps"] = kbps(row["path"])
             row["ext"], row["seconds"] = media_info(row["path"])
             if not self.want_year:   # no lookup: still show the year that is in the tag
                 row["ytag"] = year_tag(row["path"])
@@ -312,6 +329,7 @@ class Job:
                     "high": [{"genre": pg(s.genre), "votes": s.votes} for s in g.suggestions if s.confidence == "high"][:MAX_GENRES],
                     "medium": [{"genre": pg(s.genre), "votes": s.votes, "on": s in g.chosen} for s in g.candidates],
                     "lastfm": [{"genre": pg(n), "votes": c} for n, c in g.lastfm], "wiki": g.wiki,
+                    "library": artist_genres.suggest(self.artists, g.artist, g.title, g.existing or ""),
                     "ignored": [f"{pg(s.genre)} ({s.votes})" for s in g.suggestions if s.confidence == "low"],
                     "written": g.override if g.result else ""}
             if y:
@@ -347,6 +365,9 @@ def _analyse(job: Job, entries: list[dict], live: bool) -> tuple[list, list, lis
     # track by track, top to bottom: the first rows are complete (and editable) as early as possible
     gseen, yseen, cseen = set(), set(), set()
     for k, e in enumerate(entries):
+        path = bpm_tool.resolve_location(e.get("Location", ""))
+        if path:
+            job.snaps[path] = history.snapshot(path)   # before the lookups, so a change during them is seen too
         if bpm_iter:
             bpm.append(next(bpm_iter))   # the first call reads the Rekordbox library
         job.progress(k, n, f"{e.get('Artist', '')} - {e.get('Name', '')}")
@@ -357,6 +378,14 @@ def _analyse(job: Job, entries: list[dict], live: bool) -> tuple[list, list, lis
         if job.want_cleanup:
             cleanup_tool.plan([e], out=clean, base=k, seen=cseen)
     return bpm, genre, year, clean
+
+
+def read_artists(job: Job) -> None:
+    """Background: how you tagged each artist so far. Without the Music app there are simply no such suggestions."""
+    try:
+        job.artists = artist_genres.build(music_app.read_genres())
+    except BaseException:   # SystemExit comes from music_app
+        pass
 
 
 def run_more(job: Job) -> None:
@@ -401,7 +430,12 @@ def run_preview(job: Job, upload: bytes | None, playlist_id: str | None,
                 p.write_bytes(upload or b"")
                 _, job.entries = bpm_tool.parse_playlist(p)
         n = len(job.entries)
+        reader = threading.Thread(target=read_artists, args=(job,), daemon=True) if job.want_genre else None
+        if reader:
+            reader.start()
         _analyse(job, job.entries, live=True)
+        if reader:
+            reader.join(60)
         job.progress(n, n, "Preview ready")
         job.state = "ready"
         if job.want_quality:
@@ -487,6 +521,35 @@ def parse_selection(job: Job, sel: dict) -> dict:
     return out
 
 
+_WRITES = (("clean_rows", "UPDATE"), ("bpm_rows", "UPDATE"), ("year_rows", "WRITE"), ("genre_rows", "WRITE"))
+
+
+def _planned(job: Job) -> dict:
+    """{path: {frame: [new texts] or None}} of everything this write is going to change."""
+    out: dict[str, dict] = {}
+    for attr, todo in _WRITES:
+        for r in getattr(job, attr):
+            if r.action != todo or not r.path:
+                continue
+            new = out.setdefault(r.path, {})
+            if attr == "clean_rows":
+                new.update({history.FRAMES[f]: [r.changes[f][0]] for f in r.selected})
+            elif attr == "bpm_rows":
+                new["TBPM"] = [r.bpm_text]
+            elif attr == "year_rows":
+                new["TDRC"] = None if r.proposed is None else [str(r.proposed)]
+            else:
+                new["TCON"] = [r.text]
+    return out
+
+
+def _skip_path(job: Job, path: str, why: str) -> None:
+    for attr, todo in _WRITES:
+        for r in getattr(job, attr):
+            if r.path == path and r.action == todo:
+                r.action, r.detail, r.result = "SKIP", why, f"FAILED: {why}"
+
+
 def run_apply(job: Job, s: dict) -> None:
     try:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -517,6 +580,13 @@ def run_apply(job: Job, s: dict) -> None:
                 r.selected = s["cleanup"].get(r.index, set())
                 if r.action == "UPDATE" and not r.selected:
                     r.action, r.detail = "SKIP", "deselected"
+        planned = _planned(job)
+        for path, new in list(planned.items()):
+            if history.changed(job.snaps.get(path), path, new):
+                del planned[path]
+                _skip_path(job, path, "file changed since the preview")
+                job.stale.append(Path(path).name)
+        entry = history.begin(job.name, planned)
         steps = []
         if job.want_cleanup:
             steps.append(("Writing tag cleanup…", lambda: cleanup_tool.apply_writes(job.clean_rows, bk("cleanup"))))
@@ -526,9 +596,12 @@ def run_apply(job: Job, s: dict) -> None:
             steps.append(("Writing years…", lambda: year_tool.apply_writes(job.year_rows, bk("year"))))
         if job.want_genre:
             steps.append(("Writing genres…", lambda: genre_tool.apply_writes(job.genre_rows, bk("genre"))))
-        for msg, fn in steps:
-            job.message = msg
-            fn()
+        try:
+            for msg, fn in steps:
+                job.message = msg
+                fn()
+        finally:
+            history.finish(entry)
         job.message, job.state = "Done", "done"
     except Exception as e:
         job.error, job.state = f"{type(e).__name__}: {e}", "error"
@@ -597,7 +670,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"error": str(e.code)})
             except Exception as e:
                 return self._json(500, {"error": f"{type(e).__name__}: {e}"})
-        if u.path in ("/leaveguard.js", "/genrebox.js", "/waveform.js", "/ui.js", "/player.js"):
+        if u.path in ("/leaveguard.js", "/genrebox.js", "/waveform.js", "/ui.js", "/player.js", "/drafts.js"):
             return self._send(200, (ROOT / "web" / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path == "/ui.css":
             return self._send(200, (ROOT / "web" / "ui.css").read_bytes(), "text/css; charset=utf-8")
@@ -717,6 +790,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"peaks": waveform.get(path)})
             except Exception as e:
                 return self._json(500, {"error": str(e)[:200]})
+        if u.path == "/api/history/last":
+            return self._json(200, {"last": history.last()})
         if u.path == "/api/job":
             job = JOBS.get(parse_qs(u.query).get("id", [""])[0])
             return self._json(200, job.to_json()) if job else self._json(404, {"error": "unknown job"})
@@ -797,6 +872,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"error": str(e.code)})
         if u.path.startswith("/api/genretool/"):
             return self._genretool(u.path.rsplit("/", 1)[1], body)
+        if u.path == "/api/history/undo":
+            if any(j.state == "applying" for j in list(JOBS.values())):
+                return self._json(409, {"error": "a write is running; undo it when it has finished"})
+            try:
+                return self._json(200, history.undo(str(json.loads(body or b"{}")["id"])))
+            except (ValueError, KeyError, TypeError) as e:
+                return self._json(409, {"error": str(e)})
         if u.path == "/api/preview":
             opts = {k: flag(k) for k in ("bpm", "genre", "year", "cleanup", "overwrite", "quality")}
             if not (opts["bpm"] or opts["genre"] or opts["year"] or opts["cleanup"]):

@@ -138,6 +138,7 @@
 <aside id="side"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b id="sideName" style="word-break:break-all">Details</b><button id="sideClose" title="Collapse sidebar">Collapse ›</button></div><div id="sideBody"><p class="muted">Click a track to see all its tags, cover art and audio details here.</p></div></aside>
 
 <script src="/leaveguard.js"></script>
+<script src="/drafts.js"></script>
 <script src="/waveform.js"></script>
 <script src="/player.js"></script>
 <script>
@@ -179,7 +180,7 @@ async function scan() {
     }
     S.q = true; stopAudio();
     S.plan_all = null; S.rows.forEach(r => { if (ACTIONABLE.includes(S.plan[r.id].action)) S.sel.add(r.id); });
-    render(); pollBackground(id);
+    render(); restoreDrafts(); pollBackground(id);
     S.dupes = null; checkDupes(); spotifyLengths(); Waveform.prefetch(playable().slice(0, 5).map(n => `/api/convert/waveform?id=${S.job}&row=${n}`));   // first 5 tracks, in the background
   } catch (e) { showError(e.message); } finally { $("scan").disabled = false; $("progress").classList.add("hidden"); }
 }
@@ -195,7 +196,7 @@ async function pollBackground(id) {
     for (const [rid, q] of Object.entries(j.results)) {
       const td = $("q" + rid); if (!td || td.dataset.done) continue; td.dataset.done = 1;
       td.innerHTML = q.error ? `<span class="b bad" title="${esc(q.error)}">error</span>`
-        : `<span class="b ${q.khz >= 20 ? "good" : q.khz >= 18 ? "SKIP" : "bad"}">${esc(q.label)}</span>`;
+        : `<span class="b ${q.khz >= 20 ? "good" : q.khz >= 18 || q.soft ? "SKIP" : "bad"}"${q.soft ? ' title="The treble fades out without a clear edge"' : ""}>${esc(q.label)}</span>`;
     }
     $("qstat").textContent = (j.running ? `Audio quality ${j.done}/${j.total}…` : "Audio quality done") + " ";
     if (!j.running) return;
@@ -232,7 +233,7 @@ function render() {
       <td><input type="text" data-f="title" value="${esc(r.title)}"></td>
       <td><input type="text" data-f="artist" value="${esc(r.artist)}"></td>
       <td class="len">${r.seconds > 0 ? `<span class="${lenOut(r) ? "b SKIP" : ""}" title="${lenOut(r) ? `⚠ ${r.seconds < 60 ? "Shorter than 1 minute" : "Longer than 10 minutes"}: check this track` : ""}">${lenOut(r) ? "⚠ " : ""}${mmss(r.seconds)}</span>` : '<span class="muted">–</span>'}<div class="splen" id="sl${r.id}"></div></td>
-      <td class="small"><span class="b ${r.kind === "wav" ? "CONVERT" : low ? "SKIP" : "OK"}">${esc(r.bitrate_text || "?")}</span>${S.q ? `<div id="q${r.id}" style="margin-top:4px"><span class="muted">quality…</span></div>` : ""}</td>
+      <td class="small"><span class="b ${r.kind === "wav" ? "CONVERT" : low ? "SKIP" : "OK"}">${esc(r.bitrate_text || "?")}</span>${low ? ' <span class="b SKIP" title="Below 320 kbps">⚠ below 320</span>' : ""}${S.q ? `<div id="q${r.id}" style="margin-top:4px"><span class="muted">quality…</span></div>` : ""}</td>
       <td id="act${r.id}"></td>${EXTRA.map(([k]) => `<td class="small">${esc(r[k])}</td>`).join("")}</tr>`;
   }).join("");
   S.rows.forEach(updateRow); applyFilter(); summary();
@@ -273,7 +274,23 @@ function summary() {
 }
 
 // ---- editing -----------------------------------------------------------
-let planTimer;
+let planTimer, drafts;
+// unsaved edits survive a reload (drafts.js), per file and only while the file still holds what it held
+const draftStore = () => drafts || (drafts = window.Drafts("import"));
+const draftBase = r => JSON.stringify([r.name, r.title, r.artist, r.year]);
+const saveDraft = r => draftStore().update([{path: r.path, base: draftBase(r), data: S.edits[r.id] || null}]);
+const dropDrafts = () => draftStore().remove(S.rows.map(r => r.path));
+function restoreDrafts() {
+  let n = 0;
+  for (const r of S.rows) {
+    const d = draftStore().get(r.path, draftBase(r)); if (!d) continue;
+    S.edits[r.id] = d; n++;
+    for (const [f, v] of Object.entries(d)) { const i = document.querySelector(`#tr${r.id} [data-f="${f}"]`); if (i) { i.value = v; i.classList.add("edited"); } }
+  }
+  if (!n) return;
+  replan();
+  UI.toast(`Restored unsaved edits on ${n} file${n > 1 ? "s" : ""}`, {ms: 9000, undo: () => { S.edits = {}; dropDrafts(); render(); replan(); }});
+}
 function editsPayload() { return Object.entries(S.edits).map(([id, e]) => ({id: +id, ...e})); }
 function replan() {
   clearTimeout(planTimer);
@@ -294,6 +311,7 @@ $("rows").addEventListener("input", e => {
   else { ed[f] = e.target.value; e.target.classList.toggle("edited", e.target.value !== r[f]); }
   // a manual artist/title edit never changes a manually typed filename
   if (!Object.keys(ed).length) delete S.edits[id];
+  saveDraft(r);
   replan();
 });
 $("rows").addEventListener("change", e => {
@@ -323,7 +341,7 @@ async function doApply() {
       if (j.state === "done") { S.results = Object.fromEntries(j.results.map(x => [x.id, x])); S.backup = j.backup_dir; break; }
       await new Promise(r => setTimeout(r, 500));
     }
-    S.done = true;
+    S.done = true; dropDrafts();
     S.rows.forEach(r => { const x = S.results[r.id]; if (x && x.result === "ok") { $("fn" + r.id).value = x.new_name; } updateRow(r); });
     summary(); showResult(); showNext();
     return Object.values(S.results).every(x => x.result === "ok");   // problems: stay on the page so they can be read
@@ -458,7 +476,7 @@ async function addToMusic() {
 }
 $("nMusic").onclick = addToMusic;
 // unsaved = you typed into artist / title / filename and have not applied yet
-LeaveGuard.init({isDirty: () => !!(S.job && !S.done && Object.keys(S.edits).length), apply: doApply});
+LeaveGuard.init({isDirty: () => !!(S.job && !S.done && Object.keys(S.edits).length), apply: doApply, drop: dropDrafts});
 
 // ---- delete (move to Trash) ---------------------------------------------
 $("rows").addEventListener("click", async e => {

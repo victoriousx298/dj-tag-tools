@@ -18,7 +18,7 @@ window.LeaveGuard = (() => {
     document.addEventListener("keydown", onKey, true);
     m.onclick = e => { if (e.target === m) close(); };
     m.querySelector("#lgBack").onclick = close;
-    m.querySelector("#lgDrop").onclick = () => { skip = true; location.href = href; };
+    m.querySelector("#lgDrop").onclick = () => { if (cfg.drop) cfg.drop(); skip = true; location.href = href; };
     m.querySelector("#lgApply").onclick = async () => {
       m.querySelector("#lgMsg").textContent = "Applying…"; m.querySelectorAll("button").forEach(b => b.disabled = true);
       let ok = false; try { ok = await cfg.apply(); } catch (e) { ok = false; }

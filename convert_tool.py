@@ -23,6 +23,8 @@ from datetime import datetime
 from pathlib import Path
 
 from mutagen.id3 import ID3, TDRC, TIT2, TPE1, ID3NoHeaderError
+
+from tag_cleanup import complete_truncated
 from mutagen.mp3 import MP3
 
 BITRATE = 320_000
@@ -261,7 +263,10 @@ def plan(rows: list[dict], edits: dict[int, dict], proposals: dict[int, dict] | 
     for r in order:
         e = edits.get(r["id"], {})
         artist = artist_for_name(e.get("artist", r["artist"]) or "")  # "A/B" -> "A, B" goes into the tag too
-        title = normalize_title(e.get("title", r["title"]) or "")   # "Song - X Remix" -> "Song (X Remix)" goes into the tag too
+        found = r["title"] or ""
+        if "title" not in e:   # an old 30-character title is completed from the file name
+            found = complete_truncated(found, Path(r["path"]).stem) or found
+        title = normalize_title(e.get("title", found) or "")   # "Song - X Remix" -> "Song (X Remix)" goes into the tag too
         cur = _y4(r["year"])
         pr = (proposals or {}).get(r["id"])
         ny, ynote = cur, ""
@@ -416,6 +421,9 @@ def apply(rows: list[dict], edits: dict[int, dict], selected: set[int], backup_r
             try:
                 if dst.exists() and not (r["kind"] == "mp3" and dst.samefile(src)):
                     raise OSError("target name exists now; skipped")
+                now = read_basic(src)
+                if any(now.get(f) != r.get(f) for f in ("artist", "title", "year")):
+                    raise OSError("tags changed since the scan; scan again")
                 if r["kind"] == "wav":
                     tmp = src.parent / f".dj-convert-{secrets.token_hex(4)}.mp3"
                     try:

@@ -49,6 +49,7 @@
   .gc.medium { border-color:var(--warn); border-style:dashed; } .gc.medium.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }
   .gc.wsong { border-color:var(--warn); border-style:dashed; } .gc.wsong.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }   /* legend: “confirmed” green, dashed */
   .gc.lfm { border-color:var(--warn); border-style:dashed; } .gc.lfm.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }   /* Last.fm tag: suggestion only */
+  .gc.lib { border-color:var(--accent); border-style:dashed; }   /* from your own tagging of this artist */
   .gc.wart { border-color:var(--warn); border-style:dashed; font-style:italic; } .gc.wart.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }   /* legend: amber dashed = lower confidence */
   button.wiki { padding:2px 9px; font-size:13px; } .wikiline { font-size:13px; margin-top:3px; }
   .gc.custom { border-color:var(--ok); } .gc.custom.on { background:var(--okbg); color:var(--ok); }
@@ -145,7 +146,7 @@
   .dur.tg.qmid { font-size:13px; padding:0 7px; margin-left:4px; }
   /* genre cards */
   .gc { opacity:1 !important; border-width:1.5px; }
-  .gc.on, .gc.custom.on, .gc.medium.on, .gc.wsong.on, .gc.wart.on, .gc.lfm.on, .gc.high.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }
+  .gc.on, .gc.custom.on, .gc.medium.on, .gc.wsong.on, .gc.wart.on, .gc.lfm.on, .gc.lib.on, .gc.high.on { background:var(--okbg); color:var(--ok); border-color:var(--ok); border-style:solid; }
   .gc.on::before { content:var(--wi); }
   .gc.kept.on, .gc.locked { background:var(--graybg); color:var(--fg); border-color:var(--line); border-style:solid; }
   .gc.kept.on::before, .gc.locked::before { content:none; }
@@ -238,13 +239,14 @@
     </div>
     <div class="apply dark" id="applyBar">
       <div id="player"></div>
-      <div class="savepart"><span id="applyText" class="sumtxt"></span><label class="bk" title="Copy every changed MP3 into the backups folder before it is written. Off by default."><input type="checkbox" id="bk"> add backup</label><button class="go" id="apply">Write changes</button></div>
+      <div class="savepart"><span id="applyText" class="sumtxt"></span><label class="bk" title="Copy every changed MP3 into the backups folder before it is written. Off by default."><input type="checkbox" id="bk"> add backup</label><button type="button" id="undoWrite" class="hidden">Undo last write</button><button class="go" id="apply">Write changes</button></div>
     </div>
     <dialog id="review"><h2>Write these changes?</h2><p class="muted" id="reviewSum"></p><div id="reviewList"></div>
       <p style="display:flex;gap:8px;justify-content:flex-end;margin:14px 0 0"><button type="button" id="reviewCancel">Cancel</button><button type="button" class="primary" id="reviewGo">Write</button></p></dialog>
   </div>
 </main>
 <script src="/leaveguard.js"></script>
+<script src="/drafts.js"></script>
 <script src="/waveform.js"></script>
 <script src="/player.js"></script>
 <script src="/genrebox.js"></script>
@@ -368,7 +370,7 @@ function collapseSetup(on) {
 $("setupChange").onclick = () => collapseSetup(false);
 $("run").onclick = async () => {
   showError(""); $("results").classList.add("hidden"); data = null;
-  S = {bpm: new Set(), year: new Set(), cleanup: {}, cards: {}, bpmSet: {}, yearSet: {}};
+  S = {bpm: new Set(), year: new Set(), cleanup: {}, cards: {}, bpmSet: {}, yearSet: {}}; restored = new Set();
   $("run").disabled = true; $("progress").classList.remove("hidden"); $("barFill").style.width = "0"; $("progressText").textContent = "Starting…";
   const opt = $("rbSelect").selectedOptions[0];
   const q = new URLSearchParams({bpm: +$("optBpm").checked, year: +$("optYear").checked, genre: +$("optGenre").checked, cleanup: +$("optCleanup").checked, quality: +$("optQuality").checked,
@@ -402,7 +404,6 @@ function liveUpdate(j) {
     const tr = $("rows").querySelector(`tr[data-row="${r.index}"]`);
     if (tr) { const nt = buildRow(r, W, true, memTds); if (nt) tr.replaceWith(nt); }
   }
-  S.base = sig();
   if (memTds.length) queueMembership(memTds, true);
   renderChips(); updateQuality(); markPlaying();
 }
@@ -430,7 +431,39 @@ async function poll() {
 /* ---- selections ---- */
 function initSelections() {
   for (const r of data.rows) initRow(r);
-  S.base = sig();
+}
+/* ---- unsaved edits survive a reload (drafts.js) ---- */
+let drafts = null, restored = new Set(), restoreTimer;
+const draftStore = () => drafts || (drafts = window.Drafts("editor"));
+const rowState = i => JSON.stringify({bpm: S.bpm.has(i), year: S.year.has(i), cleanup: [...(S.cleanup[i] || [])].sort(), cards: S.cards[i] || null,
+  bpmSet: i in S.bpmSet ? S.bpmSet[i] : null, yearSet: i in S.yearSet ? S.yearSet[i] : null});
+const rowBase = r => JSON.stringify([r.bpm && r.bpm.existing, r.year && r.year.existing, r.genre && r.genre.existing, r.cleanup && r.cleanup.changes.map(c => [c.field, c.old])]);
+function setRowState(i, s) {
+  s.bpm ? S.bpm.add(i) : S.bpm.delete(i); s.year ? S.year.add(i) : S.year.delete(i);
+  if (S.cleanup[i] || s.cleanup.length) S.cleanup[i] = new Set(s.cleanup);
+  if (s.cards) S.cards[i] = s.cards;
+  if (s.bpmSet === null) delete S.bpmSet[i]; else S.bpmSet[i] = s.bpmSet;
+  if (s.yearSet === null) delete S.yearSet[i]; else S.yearSet[i] = s.yearSet;
+}
+const changedRows = () => data.rows.filter(r => r.index in (S.def || {}) && rowState(r.index) !== S.def[r.index]);
+function saveDrafts() {
+  if (!data || data.state !== "ready" || !S.def) return;
+  draftStore().update(data.rows.filter(r => r.path && r.index in S.def).map(r => ({path: r.path, base: rowBase(r), data: rowState(r.index) === S.def[r.index] ? null : rowState(r.index)})));
+}
+const dropDrafts = () => data && data.rows && draftStore().remove(data.rows.map(r => r.path));
+function restoreDraft(r) {
+  (S.def || (S.def = {}))[r.index] = rowState(r.index);   // what the preview itself proposes
+  const d = r.path && draftStore().get(r.path, rowBase(r));
+  if (!d) return;
+  setRowState(r.index, JSON.parse(d)); restored.add(r.index);
+  clearTimeout(restoreTimer);
+  restoreTimer = setTimeout(() => {
+    if (!restored.size) return;
+    UI.toast(`Restored unsaved edits on ${restored.size} track${restored.size > 1 ? "s" : ""}`, {ms: 9000, undo: () => {
+      for (const i of restored) setRowState(i, JSON.parse(S.def[i]));
+      restored = new Set(); render();
+    }});
+  }, 1200);
 }
 function initRow(r) {
   {
@@ -443,24 +476,29 @@ function initRow(r) {
                           ...[...r.genre.high, ...r.genre.medium].filter(g => !low.includes(g.genre.toLowerCase()))
                             .map(g => ({name: g.genre, kind: g.votes !== undefined && r.genre.high.includes(g) ? "high" : "medium", votes: g.votes, on: false})),
                           ...(r.genre.lastfm || []).filter(g => !low.includes(g.genre.toLowerCase())).map(g => ({name: g.genre, kind: "lfm", votes: 0, on: false})),
+                          ...libCards(r, low),
                           ...wikiCards(r).filter(c => !low.includes(c.name.toLowerCase()))];
     } else if (r.genre && r.genre.editable)
       S.cards[r.index] = [...r.genre.high.map(g => ({name: g.genre, kind: "high", votes: g.votes, on: true})),
                           ...r.genre.medium.map(g => ({name: g.genre, kind: "medium", votes: g.votes, on: g.on})),
                           ...(r.genre.lastfm || []).map(g => ({name: g.genre, kind: "lfm", votes: 0, on: false})),
+                          ...libCards(r),
                           ...wikiCards(r)];
   }
+  if (r.genre && r.genre.editable)   // one card per genre: the first source wins
+    S.cards[r.index] = S.cards[r.index].filter((c, i, all) => all.findIndex(o => o.name.toLowerCase() === c.name.toLowerCase()) === i);
+  restoreDraft(r);
+}
+// genres you gave this artist's other tracks: unticked suggestion cards
+function libCards(r, have = []) {
+  return (r.genre.library || []).filter(g => !have.includes(g.genre.toLowerCase()))
+    .map(g => ({name: g.genre, kind: "lib", votes: 0, on: false, why: `on ${g.count} of ${g.of} other songs by this artist in your library`}));
 }
 // the automatic Wikipedia lookup (empty tag, nothing from MusicBrainz): unticked suggestion cards, like the Wikipedia button
 function wikiCards(r) {
   const w = r.genre && r.genre.wiki; if (!w) return [];
   r.wiki = w;
   return (w.genres || []).map(g => ({name: g, kind: w.source === "song" ? "wsong" : "wart", votes: 0, on: false, src: w.page}));
-}
-// what the user could lose: a signature of every selection / edit, compared with the state right after the preview was built
-function sig() {
-  return JSON.stringify([[...S.bpm].sort(), [...S.year].sort(), S.bpmSet, S.yearSet, Object.entries(S.cleanup).map(([k, v]) => [k, [...v].sort()]),
-                         Object.entries(S.cards).map(([k, v]) => [k, v.map(c => [c.name, c.on])])]);
 }
 const onCount = idx => (S.cards[idx] || []).filter(c => c.on).length;
 
@@ -550,7 +588,6 @@ function appendRows(prev, j) {
     if (!passes(r, needle)) continue;
     body.append(buildRow(r, W, false, memTds));
   }
-  S.base = sig();
   const pos = new Map(sortedRows(j.rows).map((r, i) => [r.index, i]));   // moves rows, does not rebuild them
   [...body.querySelectorAll("tr[data-row]")].sort((a, b) => pos.get(+a.dataset.row) - pos.get(+b.dataset.row)).forEach(tr => body.append(tr));
   visible = [...body.querySelectorAll("tr[data-row]")].filter(tr => tr.querySelector("button.play")).map(tr => +tr.dataset.row);
@@ -605,10 +642,12 @@ function fillQuality(td, r) {
   td.replaceChildren();
   const q = r.quality;
   if (!r.path) return;
+  if (r.kbps && r.kbps < 320) td.append(tg("qmid", r.kbps + " kbps", "Below 320 kbps"));
   if (!q) { if (data.q_running) td.append(el("span", {class: "skel", title: "Measuring audio quality…"})); return; }
   if (q.error) { td.append(el("span", {class: "muted", title: q.error}, "n/a")); return; }
-  const cls = q.khz >= 20 ? "good" : q.khz >= 18 ? "qmid" : "bad";
-  td.append(tg(cls, q.label, "Audio content stops at about " + q.label + (cls === "bad" ? " — low-quality or transcoded" : "")));
+  const cls = q.khz >= 20 ? "good" : q.khz >= 18 || q.soft ? "qmid" : "bad";
+  td.append(tg(cls, q.label, q.soft ? "The treble fades out around " + q.label + " without a clear edge, so this says little about the encoding"
+    : "Audio content stops at about " + q.label + (cls === "bad" ? " — low-quality or transcoded" : "")));
 }
 function updateQuality() {
   const byRow = new Map(data.rows.map(r => [r.index, r]));
@@ -1006,7 +1045,7 @@ function genreCell(r, locked) {
   const cards = S.cards[r.index], box = el("div", {class: "cards"});
   cards.forEach(c => {
     const card = el("span", {class: `gc ${c.kind}${c.on ? " on" : ""}${locked ? " locked" : ""}`,
-                             title: c.kind === "lfm" ? "Last.fm tag: a suggestion, click to take it" : c.kind === "wsong" ? `from the Wikipedia page of this song${c.src ? " (" + c.src + ")" : ""}` : c.kind === "wart" ? `from the Wikipedia page of the ARTIST${c.src ? " (" + c.src + ")" : ""}: lower confidence` : c.kind === "kept" ? "current tag: click to remove it" : c.kind === "high" ? `high confidence, ${c.votes} votes` : c.kind === "medium" ? `medium confidence, ${c.votes} votes` : "added by you"},
+                             title: c.kind === "lib" ? `${c.why}: a suggestion, click to take it` : c.kind === "lfm" ? "Last.fm tag: a suggestion, click to take it" : c.kind === "wsong" ? `from the Wikipedia page of this song${c.src ? " (" + c.src + ")" : ""}` : c.kind === "wart" ? `from the Wikipedia page of the ARTIST${c.src ? " (" + c.src + ")" : ""}: lower confidence` : c.kind === "kept" ? "current tag: click to remove it" : c.kind === "high" ? `high confidence, ${c.votes} votes` : c.kind === "medium" ? `medium confidence, ${c.votes} votes` : "added by you"},
                     c.name, c.votes ? el("small", {}, c.votes) : null);
     if (!locked && c.kind === "custom") {   // genres you added yourself can be deleted, not just unselected
       const x = el("span", {class: "gx", title: "delete this genre"}, "×");
@@ -1102,7 +1141,32 @@ function genreSelection() {
     o[idx] = names;
   } return o;
 }
+/* ---- after a write: files that were left alone, and undo ---- */
+let writtenJob = null, lastWrite = null;
+function afterWrite() {
+  if (!data || data.state !== "done" || writtenJob === job) return;
+  writtenJob = job; dropDrafts(); loadUndo();
+  if (data.stale.length) showError(`Left alone because the file changed since the preview: ${data.stale.join(", ")}. Preview again to see what is in it now.`);
+}
+async function loadUndo() {
+  try { lastWrite = (await (await fetch("/api/history/last")).json()).last; } catch (e) { lastWrite = null; }
+  const b = $("undoWrite"); b.classList.toggle("hidden", !lastWrite);
+  if (lastWrite) b.title = `Put back the old tag values of the write of ${lastWrite.time} (${lastWrite.files} file${lastWrite.files > 1 ? "s" : ""})`;
+}
+$("undoWrite").onclick = async () => {
+  const w = lastWrite; if (!w || !confirm(`Undo the write of ${w.time}?\n\nThe old tag values are put back in ${w.files} file${w.files > 1 ? "s" : ""}. Files you changed since are left alone.`)) return;
+  showError("");
+  const res = await fetch("/api/history/undo", {method: "POST", headers: H, body: JSON.stringify({id: w.id})}), j = await res.json();
+  if (!res.ok) showError(j.error);
+  else {
+    UI.toast(`Undone: ${j.restored} file${j.restored === 1 ? "" : "s"} restored. Preview again to see the old values.`, {ms: 9000});
+    if (j.skipped.length) showError("Not restored: " + j.skipped.map(x => `${x.file} (${x.why})`).join(", "));
+  }
+  loadUndo();
+};
+loadUndo();
 function updateApply() {
+  saveDrafts(); afterWrite();
   if (!data) return;
   const W = data.want, st = data.state;
   const nb = W.bpm ? S.bpm.size + Object.keys(S.bpmSet).length : 0, ny = W.year ? S.year.size + Object.keys(S.yearSet).length : 0, ng = W.genre ? Object.keys(genreSelection()).length : 0,
@@ -1175,7 +1239,7 @@ async function doApply(wait) {
   }
 }
 $("apply").onclick = () => doApply(false);
-LeaveGuard.init({isDirty: () => !!(data && data.state === "ready" && S.base && sig() !== S.base), apply: () => doApply(true)});
+LeaveGuard.init({isDirty: () => !!(data && data.state === "ready" && changedRows().length), apply: () => doApply(true), drop: dropDrafts});
 
 /* ---- audio preview (shared player: player.js) ---- */
 let cur = null, visible = [], lastK = null, warmedJob = null;

@@ -9,7 +9,8 @@ Rules (every change is shown in the preview and can be unticked):
   2. spaces  - trim and collapse repeated spaces.
   3. fill    - if the artist tag is empty or "Unknown Artist", take the artist from a file name of the
                form "Artist - Title.mp3"; if the title tag is empty, take the title from it. Existing
-               artist/title text is never replaced by file-name text.
+               artist/title text is never replaced by file-name text, except:
+  4. cut off - a title of 29-30 characters that the file name continues is completed (old ID3v1 limit).
 Dry run by default; --write backs up each file first.
 """
 from __future__ import annotations
@@ -49,6 +50,21 @@ def split_filename(stem: str) -> tuple[Optional[str], Optional[str]]:
     return (m.group(1).strip(), m.group(2).strip()) if m else (None, None)
 
 
+def complete_truncated(title: str, filename_stem: str) -> Optional[str]:
+    """Old ID3v1 tags cut titles at 30 characters. The full title from "Artist - Title.mp3" if it continues one."""
+    cut = (title or "").strip()
+    if len(cut) not in (29, 30):
+        return None
+    _, full = split_filename(filename_stem)
+    full = re.sub(r"(?:\s+copy|\s*\(\d\))$", "", full or "")   # copy marks are not part of the title
+    if len(full) <= len(cut) or not full.casefold().startswith(cut.casefold()):
+        return None
+    rest = full[len(cut):]
+    if len(cut) == 29 and not rest.startswith(" "):   # 29 only when the cut also took a space
+        return None
+    return cut + rest
+
+
 def propose(current: dict[str, str], filename_stem: str) -> dict[str, tuple[str, str]]:
     """Return {field: (new value, reason)} for fields that would change."""
     out: dict[str, tuple[str, str]] = {}
@@ -64,6 +80,10 @@ def propose(current: dict[str, str], filename_stem: str) -> dict[str, tuple[str,
             new, reason = fa, "artist from file name"
         if f == "title" and not new and ft:
             new, reason = ft, "title from file name"
+        if f == "title":
+            full = complete_truncated(new, filename_stem)
+            if full:
+                new, reason = full, "title was cut off, completed from file name"
         if new != old and new:
             out[f] = (new, reason)
     return out

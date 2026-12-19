@@ -68,7 +68,7 @@ class CJob:
         d = {"id": self.id, "state": self.state, "message": self.message, "done": self.done, "total": self.total,
              "error": self.error, "folder": str(self.folder), "backup_dir": self.backup_dir, "results": self.results}
         if self.state in ("ready", "applying", "done"):
-            d["rows"] = [{k: r[k] for k in ("id", "kind", "name", "rel", "artist", "title", "bitrate", "bitrate_text",
+            d["rows"] = [{k: r[k] for k in ("id", "kind", "name", "rel", "path", "artist", "title", "bitrate", "bitrate_text",
                                             "error", *ct.EXTRA_KEYS)} | {"deleted": bool(r.get("deleted"))} for r in self.rows]
             d["plan"] = ct.plan(self.rows, {})
         return d

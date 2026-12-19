@@ -18,3 +18,5 @@ settings.json.tmp
 .spotify_token.json
 .spotify_retry.json
 .spotify_login.json
+history/
+.music_artists.json
