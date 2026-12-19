@@ -31,6 +31,7 @@ import convert_web
 import queue_web
 import genre_clean
 import genre_suggest as genre_tool
+import gigs_web
 import history
 import music_app
 import playlist_suggest
@@ -648,13 +649,15 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if setup_web.handle_get(self, u, parse_qs(u.query)):
             return
-        if u.path in ("/", "/bpm", "/index.html", "/convert", "/convert.html", "/genres", "/queue", "/tools", "/tools/genres") and not settings.is_configured():
+        if u.path in ("/", "/bpm", "/index.html", "/convert", "/convert.html", "/genres", "/queue", "/tools", "/tools/genres", "/gigs") and not settings.is_configured():
             self.send_response(302)  # first run: go to the setup page
             self.send_header("Location", "/setup")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
         if convert_web.handle_get(self, u, parse_qs(u.query)):
+            return
+        if gigs_web.handle_get(self, u, parse_qs(u.query)):
             return
         if queue_web.handle_get(self, u, parse_qs(u.query)):
             return
@@ -842,6 +845,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length)
         flag = lambda k: q.get(k, ["0"])[0] == "1"
         if setup_web.handle_post(self, u, q, body, on_saved=apply_settings):
+            return
+        if gigs_web.handle_post(self, u, q, body):
             return
         if queue_web.handle_post(self, u, q, body, convert_web.JOBS):
             return

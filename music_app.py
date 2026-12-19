@@ -144,6 +144,24 @@ function run(argv) {
     }
     return JSON.stringify({done: done, skipped: skipped});
   }
+  if (mode === "newpl") {  // argv[1] = name, argv[2] = JSON list of persistentIDs: a new playlist, never an existing one
+    const name = argv[1], ids = JSON.parse(argv[2]);
+    if (m.userPlaylists.name().indexOf(name) >= 0) return JSON.stringify({status: "exists"});
+    const tr = m.libraryPlaylists[0].tracks, all = tr.persistentID(), pos = {};
+    for (let i = 0; i < all.length; i++) pos[all[i]] = i;
+    const pl = m.make({new: "playlist", withProperties: {name: name}});
+    let added = 0;
+    for (const id of ids) {
+      if (pos[id] === undefined) continue;
+      try { m.duplicate(tr[pos[id]], {to: pl}); added++; } catch (e) {}
+    }
+    return JSON.stringify({status: "made", id: pl.persistentID(), added: added});
+  }
+  if (mode === "delpl") {  // argv[1] = playlist persistentID (the playlist only, its tracks stay in the library)
+    const pl = m.userPlaylists.whose({persistentID: argv[1]});
+    if (pl.length) m.delete(pl[0]);
+    return JSON.stringify({ok: true});
+  }
   // mode "tracks": argv[1] = playlist persistentID or "" (whole library), argv[2] = only added in last N hours
   let tr;
   if (argv[1]) {
@@ -280,3 +298,12 @@ def library_signatures() -> list[dict]:
     d = _osa("libsig", timeout=300)
     return [{"name": n or "", "artist": a or "", "seconds": round(t or 0), "id": i}
             for n, a, t, i in zip(d["name"], d["artist"], d["duration"], d["id"])]
+
+
+def create_playlist(name: str, track_ids: list[str]) -> dict:
+    """{'status': 'made', 'id', 'added'} or {'status': 'exists'} when a playlist of that name is there."""
+    return _osa("newpl", name, json.dumps(track_ids), timeout=900)
+
+
+def delete_playlist(playlist_id: str) -> None:
+    _osa("delpl", playlist_id)

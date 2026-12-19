@@ -20,3 +20,5 @@ settings.json.tmp
 .spotify_login.json
 history/
 .music_artists.json
+gigs.sqlite*
+gig_backups/

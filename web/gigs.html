@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DJ Tag Tools · Gigs</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --fg:#1d1d1b; --muted:#6b6b66; --line:#e1e1dc; --accent:#2f5bea;
+          --ok:#1d7a46; --okbg:#e3f4ea; --warn:#8a5a00; --warnbg:#fdf0d5; --bad:#b3261e; --badbg:#fbe4e2; --graybg:#eceef1; --gray:#5f6672; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141413; --card:#1e1e1c; --fg:#ecece8; --muted:#9a9a93; --line:#33332f; --accent:#7c9bff;
+            --ok:#6fd49b; --okbg:#173326; --warn:#f0c15c; --warnbg:#3a2e12; --bad:#ff8a80; --badbg:#3d1c1a; --graybg:#272a30; --gray:#a3a9b3; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  main { margin:0 auto; padding:28px 24px 90px; }
+  h1 { margin:0 0 4px; } .sub { color:var(--muted); margin:0 0 16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:12px; }
+  textarea, input[type=text], input[type=date], input[type=search], input[type=number], select { font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); max-width:100%; }
+  textarea { width:100%; min-height:220px; resize:vertical; font-size:14px; }
+  button { font:inherit; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); padding:7px 13px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.link { border:0; background:none; color:var(--accent); padding:2px 4px; font-size:13px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1; min-width:0; }
+  .muted { color:var(--muted); } .small { font-size:13px; } .hidden { display:none !important; }
+  .err { background:var(--badbg); color:var(--bad); border-radius:8px; padding:10px 12px; margin:10px 0; white-space:pre-wrap; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; font-weight:600; color:var(--muted); font-size:13px; text-transform:uppercase; letter-spacing:.04em; border-bottom:1px solid var(--line); padding:6px 8px; }
+  td { padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td.n { color:var(--muted); width:52px; white-space:nowrap; }
+  tr.gig { cursor:pointer; } tr.gig:hover td { background:var(--graybg); }
+  tr.detail > td { background:var(--bg); padding:10px 12px; }
+  .b { display:inline-block; padding:1px 8px; border-radius:6px; font-size:13px; font-weight:600; white-space:nowrap; }
+  .b.ok { background:var(--okbg); color:var(--ok); } .b.maybe { background:var(--warnbg); color:var(--warn); }
+  .b.none { background:var(--badbg); color:var(--bad); } .b.off { background:var(--graybg); color:var(--gray); }
+  .parthead { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  details { margin:14px 0; } summary { cursor:pointer; font-weight:600; }
+  .results button { display:block; text-align:left; }
+  a { color:var(--accent); }
+</style>
+<link rel="stylesheet" href="/ui.css">
+<script src="/ui.js"></script>
+</head>
+<body>
+<main>
+  <nav class="topnav" data-page="gigs"></nav>
+  <h1>Gigs</h1>
+  <p class="sub">Your Rekordbox histories, matched to your calendar and your Music library. Rekordbox, Calendar and Music are only read.</p>
+  <div class="row">
+    <button class="primary" id="update">Update</button>
+    <span class="muted small" id="status" role="status"></span>
+  </div>
+  <div class="err hidden" id="error"></div>
+  <div class="qtabs" id="tabs" role="tablist"></div>
+  <div id="view"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id), esc = UI.esc;
+let S = null, tab = "gigs", openGig = null, filter = "";
+const picks = {};   // pending block key -> {event, ticked, title, date}
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"X-DJ-Tools": "1"}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function fail(e) { $("error").textContent = e.message || e; $("error").classList.remove("hidden"); }
+function clearError() { $("error").classList.add("hidden"); }
+
+const day = s => s ? new Date(s.length === 10 ? s + "T12:00:00" : s).toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short", year: "numeric"}) : "";
+const clock = s => s ? s.slice(11, 16) : "";
+const eventLabel = e => `${day(e.start)} · ${e.title || "(no title)"}`;
+function partLabel(p) {
+  if (p.kind === "manual") return "Pasted tracklist";
+  if (p.kind === "usb") return `${p.name} · imported ${day(p.imported)} ${clock(p.imported)}, play time unknown`;
+  return `${p.name} · ${day(p.start)}, ${clock(p.start)}–${clock(p.end)}`;
+}
+
+async function load() {
+  try { S = await api("/api/gigs/state"); } catch (e) { return fail(e); }
+  render();
+  if (S.sync.running) poll(); else showStatus(S.sync);
+}
+function showStatus(sync) {
+  $("update").disabled = sync.running;
+  $("status").textContent = sync.running ? sync.step : S && S.synced
+    ? `Updated ${day(S.synced)}, ${clock(S.synced)} · ${S.library} tracks in your library` : "Not read yet: press Update.";
+  if (sync.problems && sync.problems.length) fail(sync.problems.join("\n"));
+}
+async function poll() {
+  const sync = await api("/api/gigs/sync");
+  showStatus(sync);
+  if (sync.running) return setTimeout(poll, 1000);
+  await load();
+}
+$("update").onclick = async () => { clearError(); try { await api("/api/gigs/sync", {}); poll(); } catch (e) { fail(e); } };
+
+async function act(what, body, msg, undo) {
+  clearError();
+  try { await api("/api/gigs/" + what, body); } catch (e) { fail(e); return false; }
+  await load();
+  if (msg) UI.toast(msg, undo ? {undo: () => act(undo[0], undo[1])} : {});
+  return true;
+}
+
+// ---------- tabs ----------
+function render() {
+  const names = [["gigs", "Gigs", S.gigs.length], ["sort", "To sort", S.pending.length], ["played", "Tracks played", ""], ["missing", "Missing tracks", S.missing.length],
+                 ["add", "Add tracklist", ""], ["sources", "Calendars", ""]];
+  $("tabs").innerHTML = names.map(([k, t, n]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}">${t}${n === "" ? "" : `<span class="n">${n}</span>`}</button>`).join("");
+  UI.badge("gigs", S.pending.length);
+  ({gigs: viewGigs, sort: viewSort, played: viewPlayed, missing: viewMissing, add: viewAdd, sources: viewSources})[tab]();
+}
+$("tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; clearError(); render(); } };
+
+// ---------- gigs ----------
+function viewGigs() {
+  if (!S.gigs.length) { $("view").innerHTML = `<div class="card">No gigs yet. Press <b>Update</b>, then confirm sessions under <b>To sort</b>.</div>`; return; }
+  $("view").innerHTML = `<div class="card"><div class="row"><input type="search" id="filter" placeholder="Filter by name, place or year" value="${esc(filter)}" aria-label="Filter gigs">
+      <span class="grow"></span><button id="makePl" disabled>Make Music playlist</button></div>
+    <div id="plbox"></div>
+    <table><thead><tr><th><input type="checkbox" id="tickAll" aria-label="Tick all gigs shown"></th><th>Date</th><th>Gig</th><th>Place</th><th>Tracks</th></tr></thead><tbody id="gigrows"></tbody></table></div>`;
+  $("filter").oninput = e => { filter = e.target.value; gigRows(); };
+  $("tickAll").onchange = e => { shownGigs().forEach(g => e.target.checked ? chosen.add(g.id) : chosen.delete(g.id)); gigRows(); };
+  $("makePl").onclick = playlistBox;
+  gigRows();
+}
+const chosen = new Set();
+function shownGigs() {
+  const q = filter.trim().toLowerCase();
+  return S.gigs.filter(g => !q || `${g.title} ${g.location} ${g.date} ${day(g.date)}`.toLowerCase().includes(q));
+}
+function playlistButton() {
+  const n = S.gigs.filter(g => chosen.has(g.id)).length;
+  $("makePl").disabled = !n;
+  $("makePl").textContent = n ? `Make Music playlist from ${n} gig${n > 1 ? "s" : ""}` : "Make Music playlist";
+}
+async function playlistBox() {
+  const list = S.gigs.filter(g => chosen.has(g.id)), ids = list.map(g => g.id);
+  const name = list.length === 1 ? `${list[0].date} ${list[0].title}` : `Best of ${filter.trim() || list.length + " gigs"}`;
+  $("plbox").innerHTML = `<div class="card"><div class="row"><label>Name <input type="text" id="plName" value="${esc(name)}" size="36"></label>
+      ${list.length > 1 ? `<label>Played at <input type="number" id="plMin" min="1" max="${list.length}" value="1" style="width:64px"> or more of them</label>` : ""}
+      <button class="primary" id="plMake" disabled>Create playlist</button><button id="plClose">Cancel</button></div>
+    <div id="plInfo" class="small muted" style="margin-top:8px"></div></div>`;
+  const min = () => $("plMin") ? +$("plMin").value || 1 : 1;
+  const preview = async () => {
+    try {
+      const r = await api("/api/gigs/playlist", {gigs: ids, min: min(), preview: true});
+      $("plMake").disabled = !r.tracks.length;
+      $("plInfo").innerHTML = `${r.tracks.length} tracks from your library${list.length > 1 ? ", most played first" : ", in play order"}.` +
+        (r.left_out.length ? ` ${r.left_out.length} not in your library are left out.` : "") +
+        `<details><summary>Show the tracks</summary>${r.tracks.map(t => `${esc(t.artist)} – ${esc(t.title)}`).join("<br>")}</details>`;
+    } catch (e) { fail(e); }
+  };
+  if ($("plMin")) $("plMin").onchange = preview;
+  $("plClose").onclick = () => $("plbox").innerHTML = "";
+  $("plMake").onclick = async () => {
+    clearError(); $("plMake").disabled = true;
+    try {
+      const r = await api("/api/gigs/playlist", {gigs: ids, min: min(), name: $("plName").value});
+      $("plbox").innerHTML = "";
+      UI.toast(`Playlist made with ${r.added} tracks`, {ms: 20000, undo: async () => { try { await api("/api/gigs/delete-playlist", {id: r.id}); UI.toast("Playlist removed"); } catch (e) { fail(e); } }});
+    } catch (e) { fail(e); $("plMake").disabled = false; }
+  };
+  await preview();
+}
+function gigRows() {
+  const list = shownGigs();
+  $("gigrows").innerHTML = list.map(g => `<tr class="gig" data-gig="${g.id}" tabindex="0" aria-expanded="${openGig === g.id}">
+      <td class="n"><input type="checkbox" data-pick="${g.id}" ${chosen.has(g.id) ? "checked" : ""} aria-label="Tick ${esc(g.title)}"></td><td>${day(g.date)}</td><td>${esc(g.title)}</td><td class="muted">${esc(g.location)}</td><td>${g.n}</td></tr>` +
+    (openGig === g.id ? `<tr class="detail"><td colspan="5" id="detail">Loading…</td></tr>` : "")).join("")
+    || `<tr><td colspan="5" class="muted">No gig matches the filter.</td></tr>`;
+  const g = list.find(x => x.id === openGig);
+  if (g) showTracks($("detail"), g.parts.map(p => p.id), true);
+  playlistButton();
+}
+function badge(t) {
+  const lib = t.lib_title ? `${t.lib_artist} – ${t.lib_title}` : "";
+  const k = `data-key="${esc(t.key)}"`;
+  if (t.status === "exact") return `<span class="b ok" title="${esc(lib)}">in library</span>`;
+  if (t.status === "close" || t.status === "user")
+    return `<span class="b ${t.status === "user" ? "ok" : "maybe"}">${t.status === "user" ? "picked" : "close"}</span> <span class="small">${esc(lib)}</span> <button class="link" data-match="absent" ${k}>wrong</button>`;
+  if (t.status === "absent") return `<span class="b off">not in library</span> <button class="link" data-match="reset" ${k}>undo</button>`;
+  if (t.status === "streaming") return `<span class="b off">streaming, name unreadable</span>`;
+  return t.status === "missing" ? `<span class="b none">missing</span>` : `<span class="b off">not checked</span>`;
+}
+async function showTracks(el, segs, editable) {
+  let parts;
+  try { parts = (await api("/api/gigs/tracks?segs=" + encodeURIComponent(segs.join(",")))).parts; } catch (e) { return fail(e); }
+  const text = parts.flatMap(p => p.tracks).filter(t => t.status !== "streaming").map(t => `${t.artist} - ${t.title}`).join("\n");
+  el.innerHTML = (editable ? `<button class="link" data-copy>Copy tracklist as text</button>` : "") + parts.map(p => `<div class="parthead"><b>${esc(partLabel(p))}</b><span class="muted small">${p.n} tracks</span>
+      ${editable ? `<button class="link" data-remove="${esc(p.id)}">Remove from this gig</button>` : ""}
+      ${editable && p.kind === "manual" ? `<button class="link" data-delete="${esc(p.history_id)}">Delete tracklist</button>` : ""}
+      ${editable && S.gigs.concat(S.pending).some(x => x.parts.some(q => q.id === p.id && q.user_split)) ? `<button class="link" data-join="${esc(p.history_id)}" data-pos="${p.first}">Join with the part before</button>` : ""}
+    </div>
+    <table><tbody>${p.tracks.map((t, i) => `<tr><td class="n">${clock(t.at) || i + 1}</td><td>${esc(t.artist)}</td><td>${esc(t.title)}</td><td>${badge(t)}</td>
+      <td class="n">${i && p.kind !== "manual" ? `<button class="link" data-split="${esc(p.history_id)}" data-pos="${t.pos}" title="A new session starts at this track">split here</button>` : ""}</td></tr>`).join("")}</tbody></table>`).join("");
+  const copy = el.querySelector("[data-copy]");
+  if (copy) copy.onclick = async e => { e.stopPropagation(); try { await navigator.clipboard.writeText(text); UI.toast("Tracklist copied"); } catch (err) { fail(err); } };
+}
+
+// ---------- to sort ----------
+const bkey = b => b.segs.join(",");
+function pickOf(b) {
+  const first = b.candidates && b.candidates.find(c => !c.used);
+  return picks[bkey(b)] || (picks[bkey(b)] = {event: first ? first.uid : "", ticked: false, title: "", date: (b.start || b.imported || "").slice(0, 10), all: false});
+}
+function blockCard(b) {
+  const k = esc(bkey(b)), p = pickOf(b), cand = b.candidates || [];
+  const when = b.kind === "usb"
+    ? `Imported ${day(b.imported)} ${clock(b.imported)}${b.together > 1 ? ` together with ${b.together - 1} other ${b.together === 2 ? "history" : "histories"}` : ""}`
+    : `Played ${day(b.start)}, ${clock(b.start)}–${clock(b.end)}`;
+  const options = [`<option value="">Choose a gig…</option>`,
+    ...cand.map((c, i) => `<option value="${esc(c.uid)}" ${p.event === c.uid ? "selected" : ""}>${esc(eventLabel(c))}${c.used ? " (has a history already)" : i === 0 ? (b.together > 1 ? " — guess" : " — likely") : ""}</option>`),
+    ...(p.all ? [`<optgroup label="All calendar events">`, ...S.events.slice().reverse().filter(e => !cand.some(c => c.uid === e.uid)).map(e => `<option value="${esc(e.uid)}" ${p.event === e.uid ? "selected" : ""}>${esc(eventLabel(e))}</option>`), `</optgroup>`] : [`<option value="all">Another calendar event…</option>`]),
+    `<option value="new" ${p.event === "new" ? "selected" : ""}>A gig that is not in the calendar…</option>`];
+  return `<div class="card" data-block="${k}">
+    <div class="row"><input type="checkbox" data-tick ${p.ticked ? "checked" : ""} aria-label="Tick to confirm together" ${p.event && p.event !== "new" ? "" : "disabled"}>
+      <div class="grow"><b>${when}</b> <span class="muted">· ${b.n} tracks${b.parts.length > 1 ? ` in ${b.parts.length} parts` : ""} · ${esc(b.parts.map(x => x.name).join(", "))}</span></div>
+      <button class="link" data-show>Show tracks</button></div>
+    <div class="row" style="margin-top:8px">
+      <select data-event aria-label="Gig for this session">${options.join("")}</select>
+      ${p.event === "new" ? `<input type="text" data-title placeholder="Name of the gig" value="${esc(p.title)}"><input type="date" data-date value="${esc(p.date)}">` : ""}
+      <button class="primary" data-confirm>Confirm</button>
+      <button data-ignore>Not a gig</button>
+    </div>
+    <div data-tracks></div></div>`;
+}
+const findBlock = k => S.pending.concat(S.small).find(b => bkey(b) === k);
+function viewSort() {
+  const ticked = S.pending.filter(b => pickOf(b).ticked).length;
+  $("view").innerHTML = `<div class="row" style="margin:10px 0"><span class="grow muted small">Sessions with 20 or more tracks that are not linked to a gig yet. Nothing is linked until you confirm it.</span>
+      <button class="primary" id="confirmTicked" ${ticked ? "" : "disabled"}>Confirm ${ticked || ""} ticked</button></div>` +
+    (S.pending.map(blockCard).join("") || `<div class="card">Nothing to sort.</div>`) +
+    (S.small.length ? `<details id="small"><summary>Smaller sessions, 5 to 19 tracks (${S.small.length})</summary><div id="smallList"></div></details>` : "") +
+    (S.ignored.length ? `<details><summary>Marked as not a gig (${S.ignored.length})</summary><div class="card">${S.ignored.map(p => `<div class="row"><span class="grow">${esc(partLabel(p))} · ${p.n} tracks</span><button class="link" data-restore="${esc(p.id)}">Restore</button></div>`).join("")}</div></details>` : "");
+  const d = $("small");
+  if (d) d.ontoggle = () => { if (d.open) $("smallList").innerHTML = S.small.map(blockCard).join(""); };
+}
+function redrawBlock(card, b) { const t = document.createElement("div"); t.innerHTML = blockCard(b); card.replaceWith(t.firstElementChild); tickCount(); }
+function tickCount() {
+  const n = S.pending.concat(S.small).filter(b => pickOf(b).ticked).length, btn = $("confirmTicked");
+  if (btn) { btn.disabled = !n; btn.textContent = `Confirm ${n || ""} ticked`; }
+}
+$("view").addEventListener("change", e => {
+  const card = e.target.closest("[data-block]");
+  if (!card) return;
+  const b = findBlock(card.dataset.block), p = pickOf(b);
+  if (e.target.matches("[data-tick]")) { p.ticked = e.target.checked; tickCount(); }
+  if (e.target.matches("[data-title]")) p.title = e.target.value;
+  if (e.target.matches("[data-date]")) p.date = e.target.value;
+  if (e.target.matches("[data-event]")) {
+    if (e.target.value === "all") { p.all = true; p.event = ""; } else p.event = e.target.value;
+    if (!p.event || p.event === "new") p.ticked = false;
+    redrawBlock(card, b);
+  }
+});
+
+// ---------- tracks played ----------
+const asked = {q: "", gig: ""};
+function viewPlayed() {
+  $("view").innerHTML = `<div class="card"><div class="row">
+      <input type="search" id="pq" placeholder="Artist or title" aria-label="Search artist or title" value="${esc(asked.q)}">
+      <input type="search" id="pg" placeholder="Only gigs named… (e.g. hochzeit)" aria-label="Only gigs named" value="${esc(asked.gig)}" size="30">
+      <span class="muted small" id="pcount"></span></div>
+    <table><thead><tr><th>Track</th><th>Gigs</th><th>When and where</th></tr></thead><tbody id="prows"></tbody></table></div>`;
+  let timer = 0;
+  $("view").querySelectorAll("#pq, #pg").forEach(i => i.oninput = () => { asked.q = $("pq").value; asked.gig = $("pg").value; clearTimeout(timer); timer = setTimeout(playedRows, 250); });
+  playedRows();
+}
+async function playedRows() {
+  const want = JSON.stringify(asked);
+  let r;
+  try { r = await api(`/api/gigs/played?q=${encodeURIComponent(asked.q)}&gig=${encodeURIComponent(asked.gig)}`); } catch (e) { return fail(e); }
+  if (tab !== "played" || want !== JSON.stringify(asked)) return;
+  $("pcount").textContent = `${r.total} tracks from ${r.gigs} gigs${r.total > r.tracks.length ? `, showing the ${r.tracks.length} most played` : ""}`;
+  $("prows").innerHTML = r.tracks.map(t => {
+    const line = g => `${day(g.date)} · ${esc(g.title)}`;
+    return `<tr><td>${t.artist ? `${esc(t.artist)} – ` : ""}${esc(t.title)}${t.lib_id ? "" : ` <span class="b off">not in library</span>`}</td><td>${t.gigs.length}</td>
+      <td class="small">${t.gigs.length > 3 ? `<details style="margin:0"><summary style="font-weight:400">${line(t.gigs[0])} and ${t.gigs.length - 1} more</summary>${t.gigs.slice(1).map(line).join("<br>")}</details>` : t.gigs.map(line).join("<br>")}</td></tr>`;
+  }).join("") || `<tr><td colspan="3" class="muted">Nothing found.</td></tr>`;
+}
+
+// ---------- missing ----------
+function viewMissing() {
+  const c = S.counts;
+  const line = [["exact", "in your library"], ["close", "close matches"], ["user", "picked by you"], ["missing", "missing"], ["streaming", "unreadable streaming tracks"], ["absent", "marked as not in the library"], ["unchecked", "not checked"]]
+    .filter(([k]) => c[k]).map(([k, t]) => `${c[k]} ${t}`).join(" · ");
+  $("view").innerHTML = `<p class="muted small">${esc(line)}</p>` + (S.missing.length ? `<div class="card"><table><thead><tr><th>Played track</th><th>Times</th><th>Pick from your library</th></tr></thead><tbody>${S.missing.map(m => `<tr data-key="${esc(m.key)}">
+      <td>${m.status === "streaming" ? `<span class="b off">streaming, name unreadable</span>` : `${esc(m.artist)} – ${esc(m.title)}`}</td><td>${m.plays}</td>
+      <td class="results">${m.suggestions.map(s => `<button class="link" data-use="${esc(s.id)}">${esc(s.artist)} – ${esc(s.name)}</button>`).join("")}
+        ${m.status === "missing" ? `<div class="row"><input type="search" data-search placeholder="Search your library" aria-label="Search your library"><button class="link" data-match="absent" data-key="${esc(m.key)}">Not in my library</button></div><div data-found></div>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+    : `<div class="card">No missing tracks.</div>`);
+}
+let searchTimer = 0;
+$("view").addEventListener("input", e => {
+  if (!e.target.matches("[data-search]")) return;
+  clearTimeout(searchTimer);
+  const box = e.target.closest("td").querySelector("[data-found]"), q = e.target.value;
+  searchTimer = setTimeout(async () => {
+    const r = await api("/api/gigs/library?q=" + encodeURIComponent(q));
+    if (e.target.value === q) box.innerHTML = r.tracks.map(s => `<button class="link" data-use="${esc(s.id)}">${esc(s.artist)} – ${esc(s.name)}</button>`).join("") || (q.trim() ? `<span class="muted small">Nothing found.</span>` : "");
+  }, 250);
+});
+
+// ---------- add a tracklist ----------
+function viewAdd() {
+  $("view").innerHTML = `<div class="card">
+    <p class="muted small">One track per line as “Artist - Title” (numbers and timestamps in front are fine), or a TXT file, also a Rekordbox or iTunes export. You can drop the file on the box.</p>
+    <p><input type="file" id="file" accept=".txt,text/plain" aria-label="Tracklist file"></p>
+    <textarea id="text" aria-label="Tracklist"></textarea>
+    <div class="row" style="margin-top:10px">
+      <select id="addEvent" aria-label="Gig"><option value="">A gig that is not in the calendar…</option>${S.events.slice().reverse().map(e => `<option value="${esc(e.uid)}">${esc(eventLabel(e))}</option>`).join("")}</select>
+      <span id="newGig" class="row"><input type="text" id="addTitle" placeholder="Name of the gig"><input type="date" id="addDate"></span>
+      <button id="check">Check</button><button class="primary" id="add" disabled>Add</button>
+    </div>
+    <div id="checked" class="small muted" style="margin-top:8px"></div></div>`;
+  $("addEvent").onchange = e => $("newGig").classList.toggle("hidden", !!e.target.value);
+  $("text").oninput = () => { $("add").disabled = true; $("checked").textContent = ""; };
+  const readFile = async file => {
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());   // Rekordbox and iTunes export UTF-16
+    const enc = bytes[0] === 255 && bytes[1] === 254 ? "utf-16le" : bytes[0] === 254 && bytes[1] === 255 ? "utf-16be" : "utf-8";
+    $("text").value = new TextDecoder(enc).decode(bytes).replace(/\r\n?/g, "\n");
+    $("text").oninput();
+  };
+  $("file").onchange = e => readFile(e.target.files[0]);
+  $("text").ondragover = e => e.preventDefault();
+  $("text").ondrop = e => { if (e.dataTransfer.files.length) { e.preventDefault(); readFile(e.dataTransfer.files[0]); } };
+  $("check").onclick = async () => {
+    clearError();
+    try {
+      const r = await api("/api/gigs/read-tracklist", {text: $("text").value});
+      $("checked").innerHTML = `${r.tracks.length} tracks read from ${r.lines} lines (repeats and lines without “Artist - Title” are left out).<br>` +
+        r.tracks.map(t => `${esc(t.artist)} – ${esc(t.title)}`).join("<br>");
+      $("add").disabled = !r.tracks.length;
+    } catch (e) { fail(e); }
+  };
+  $("add").onclick = async () => {
+    const body = {text: $("text").value, event: $("addEvent").value, title: $("addTitle").value, date: $("addDate").value};
+    $("add").disabled = true;
+    if (await act("tracklist", body, "Tracklist added")) { tab = "gigs"; render(); } else $("add").disabled = false;
+  };
+}
+
+// ---------- calendars ----------
+async function viewSources() {
+  $("view").innerHTML = `<div class="card">Asking the Calendar app…</div>`;
+  let r;
+  try { r = await api("/api/gigs/calendars"); } catch (e) { $("view").innerHTML = ""; return fail(e); }
+  if (tab !== "sources") return;
+  $("view").innerHTML = `<div class="card"><p class="muted small">Which calendars hold your gigs? Every entry in them counts as a gig.</p>
+    ${r.all.map(n => `<label style="display:block"><input type="checkbox" name="cal" value="${esc(n)}" ${r.chosen.includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}
+    <p><button class="primary" id="saveCals">Save</button></p></div>`;
+  $("saveCals").onclick = async () => {
+    try { await api("/api/gigs/calendars", {names: [...document.querySelectorAll("[name=cal]:checked")].map(x => x.value)}); UI.toast("Saved. Press Update to read them."); } catch (e) { fail(e); }
+  };
+}
+
+// ---------- clicks in the view ----------
+$("view").addEventListener("click", async e => {
+  if (e.target.matches("[data-pick]")) { e.target.checked ? chosen.add(+e.target.dataset.pick) : chosen.delete(+e.target.dataset.pick); return playlistButton(); }
+  const t = e.target.closest("button, tr.gig");
+  if (!t) return;
+  const d = t.dataset;
+  if (t.matches("tr.gig")) { openGig = openGig === +d.gig ? null : +d.gig; return gigRows(); }
+  const card = t.closest("[data-block]");
+  if (card) {
+    const b = findBlock(card.dataset.block), p = pickOf(b);
+    if ("show" in d) return showTracks(card.querySelector("[data-tracks]"), b.segs, false);
+    if ("ignore" in d) return act("state", {segs: b.segs, state: "ignored"}, "Marked as not a gig", ["state", {segs: b.segs, state: "open"}]);
+    if ("confirm" in d) {
+      if (!p.event) return fail(new Error("Choose a gig for this session first."));
+      return act("assign", {segs: b.segs, ...(p.event === "new" ? {title: p.title, date: p.date} : {event: p.event})}, "Linked", ["state", {segs: b.segs, state: "open"}]);
+    }
+  }
+  if (t.id === "confirmTicked") {
+    const list = S.pending.concat(S.small).filter(b => pickOf(b).ticked);
+    const segs = list.flatMap(b => b.segs);
+    return act("assign-many", {items: list.map(b => ({segs: b.segs, event: pickOf(b).event}))}, `${list.length} linked`, ["state", {segs, state: "open"}]);
+  }
+  if (d.restore) return act("state", {segs: [d.restore], state: "open"});
+  if (d.remove) return act("state", {segs: [d.remove], state: "unlinked"}, "Removed. It is under To sort.", ["state", {segs: [d.remove], state: "open"}]);
+  if (d.delete) { if (confirm("Delete this pasted tracklist?")) return act("delete-tracklist", {history: d.delete}); return; }
+  if (d.split) return act("split", {history: d.split, pos: +d.pos}, "Split", ["split", {history: d.split, pos: +d.pos, on: false}]);
+  if (d.join) return act("split", {history: d.join, pos: +d.pos, on: false}, "Joined");
+  if (d.match) return act("match", {key: d.key, how: d.match});
+  if (d.use) { const key = t.closest("tr").dataset.key; return act("match", {key, music_id: d.use}, "Matched", ["match", {key, how: "reset"}]); }
+});
+$("view").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("tr.gig")) e.target.click(); });
+
+load();
+</script>
+</body>
+</html>
