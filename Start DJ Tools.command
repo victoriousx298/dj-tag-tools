@@ -1,5 +1,11 @@
 #!/bin/bash
 cd "$(dirname "$0")"
+# get the newest version first (only a git copy on main; local edits and no internet leave it as it is)
+if [ -z "$DJ_TOOLS_UPDATED" ] && [ -d .git ] && [ "$(git symbolic-ref --short -q HEAD)" = main ]; then
+  GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 pull --ff-only -q origin main ||
+    echo "Could not check for updates, starting the installed version."
+  DJ_TOOLS_UPDATED=1 exec bash "./$(basename "$0")"   # start over: the pull may have changed this script
+fi
 PORT=8765
 # stop an earlier DJ Tools server that is still listening on the default port
 for pid in $(lsof -ti tcp:$PORT -sTCP:LISTEN 2>/dev/null); do

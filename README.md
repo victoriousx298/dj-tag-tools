@@ -33,7 +33,7 @@ Tidy up new tracks before they go into Rekordbox. Everything runs **on your own 
 
    Press *Save and start*. You can change these any time with the *Setup* link at the top right.
 
-Close the Terminal window (or press Ctrl+C in it) to stop the tool. Start it again with the same double-click.
+Close the Terminal window (or press Ctrl+C in it) to stop the tool. Start it again with the same double-click. If the folder is a git copy on `main`, each start first pulls the newest version.
 
 ## Using it
 
