@@ -1,8 +1,6 @@
 """Shared helper: back up each file, write one kind of change, read it back."""
 from __future__ import annotations
 
-import csv
-import shutil
 import sys
 from pathlib import Path
 from typing import Callable, Iterable, Optional

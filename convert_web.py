@@ -8,7 +8,6 @@ import secrets
 import subprocess
 import threading
 from pathlib import Path
-from urllib.parse import parse_qs
 
 import convert_tool as ct
 import quality_tool

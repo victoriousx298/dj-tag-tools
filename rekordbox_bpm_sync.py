@@ -11,6 +11,7 @@ Files are matched by normalised absolute path only. No metadata guessing.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import io
 import os
@@ -22,10 +23,11 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Optional
 from urllib.parse import unquote, urlparse
 
 import settings
+from id3util import open_id3
 DEFAULT_DB = settings.rekordbox_db()  # from settings.json (setup page) or the usual Rekordbox location
 BOOT_VOLUME_NAMES = {"Macintosh HD"}
 
@@ -178,15 +180,15 @@ def load_from_xml(xml_path: Path, wanted: set[str]) -> dict[str, list[RbTrack]]:
     return found
 
 
-def load_from_master_db(db_path: Path, wanted: set[str]) -> dict[str, list[RbTrack]]:
-    """Read master.db through a temporary copy (original is never opened)."""
+@contextlib.contextmanager
+def rekordbox_db(db_path: Path):
+    """The Rekordbox database, opened from a temporary copy (the original is never opened); closed and deleted afterwards."""
     try:
         from pyrekordbox import MasterDatabase
     except ImportError:
         sys.exit("pyrekordbox is required to read master.db: pip install -r requirements.txt")
     if not db_path.is_file():
         sys.exit(f"Rekordbox database not found: {db_path}")
-    found: dict[str, list[RbTrack]] = {}
     with tempfile.TemporaryDirectory(prefix="rbcopy_") as tmp:
         for suffix in ("", "-wal", "-shm"):
             src = Path(str(db_path) + suffix)
@@ -194,83 +196,62 @@ def load_from_master_db(db_path: Path, wanted: set[str]) -> dict[str, list[RbTra
                 shutil.copy2(src, Path(tmp) / (db_path.name + suffix))
         db = MasterDatabase(path=str(Path(tmp) / db_path.name))
         try:
-            for c in db.get_content():
-                loc = resolve_location(c.FolderPath or "")
-                if not loc:
-                    continue
-                key = path_key(loc)
-                if key in wanted:
-                    # DjmdContent.BPM is stored as integer BPM * 100.
-                    bpm = parse_bpm(c.BPM / 100.0) if c.BPM else None
-                    found.setdefault(key, []).append(RbTrack(
-                        str(c.ID), loc, bpm, c.ArtistName or "", c.Title or "",
-                        parse_year(getattr(c, "ReleaseYear", None))))
+            yield db
         finally:
             try:
                 db.close()
             except Exception:
                 pass
+
+
+def load_from_master_db(db_path: Path, wanted: set[str]) -> dict[str, list[RbTrack]]:
+    """The wanted paths found in master.db."""
+    found: dict[str, list[RbTrack]] = {}
+    with rekordbox_db(db_path) as db:
+        for c in db.get_content():
+            loc = resolve_location(c.FolderPath or "")
+            if not loc:
+                continue
+            key = path_key(loc)
+            if key in wanted:
+                # DjmdContent.BPM is stored as integer BPM * 100.
+                bpm = parse_bpm(c.BPM / 100.0) if c.BPM else None
+                found.setdefault(key, []).append(RbTrack(
+                    str(c.ID), loc, bpm, c.ArtistName or "", c.Title or "",
+                    parse_year(getattr(c, "ReleaseYear", None))))
     return found
-
-
-def _open_db_copy(db_path: Path, tmp: str):
-    try:
-        from pyrekordbox import MasterDatabase
-    except ImportError:
-        sys.exit("pyrekordbox is required to read master.db: pip install -r requirements.txt")
-    if not db_path.is_file():
-        sys.exit(f"Rekordbox database not found: {db_path}")
-    for suffix in ("", "-wal", "-shm"):
-        src = Path(str(db_path) + suffix)
-        if src.is_file():
-            shutil.copy2(src, Path(tmp) / (db_path.name + suffix))
-    return MasterDatabase(path=str(Path(tmp) / db_path.name))
 
 
 def list_rekordbox_playlists(db_path: Path) -> list[dict]:
     """Normal playlists (not folders or smart playlists) with their folder path and track count."""
-    with tempfile.TemporaryDirectory(prefix="rbcopy_") as tmp:
-        db = _open_db_copy(db_path, tmp)
-        try:
-            pls = db.get_playlist().all()
-            by_id = {p.ID: p for p in pls}
-            out = []
-            for p in pls:
-                if p.Attribute != 0:
-                    continue
-                parts, cur = [p.Name], p
-                while cur.ParentID in by_id:
-                    cur = by_id[cur.ParentID]
-                    parts.append(cur.Name)
-                out.append({"id": str(p.ID), "name": p.Name, "path": " / ".join(reversed(parts)),
-                            "count": len(p.Songs), "seq": p.Seq})
-            return sorted(out, key=lambda x: x["path"].lower())
-        finally:
-            try:
-                db.close()
-            except Exception:
-                pass
+    with rekordbox_db(db_path) as db:
+        pls = db.get_playlist().all()
+        by_id = {p.ID: p for p in pls}
+        out = []
+        for p in pls:
+            if p.Attribute != 0:
+                continue
+            parts, cur = [p.Name], p
+            while cur.ParentID in by_id:
+                cur = by_id[cur.ParentID]
+                parts.append(cur.Name)
+            out.append({"id": str(p.ID), "name": p.Name, "path": " / ".join(reversed(parts)),
+                        "count": len(p.Songs), "seq": p.Seq})
+        return sorted(out, key=lambda x: x["path"].lower())
 
 
 def rekordbox_playlist_entries(db_path: Path, playlist_id: str) -> list[dict[str, str]]:
     """Entries shaped like iTunes TXT rows (Name/Artist/Location), in playlist order."""
-    with tempfile.TemporaryDirectory(prefix="rbcopy_") as tmp:
-        db = _open_db_copy(db_path, tmp)
-        try:
-            pl = next((p for p in db.get_playlist().all() if str(p.ID) == str(playlist_id) and p.Attribute == 0), None)
-            if pl is None:
-                sys.exit("Rekordbox playlist not found (smart playlists and folders are not supported)")
-            out = []
-            for song in sorted(pl.Songs, key=lambda s: s.TrackNo or 0):
-                c = song.Content
-                if c is not None:
-                    out.append({"Name": c.Title or "", "Artist": c.ArtistName or "", "Location": c.FolderPath or ""})
-            return out
-        finally:
-            try:
-                db.close()
-            except Exception:
-                pass
+    with rekordbox_db(db_path) as db:
+        pl = next((p for p in db.get_playlist().all() if str(p.ID) == str(playlist_id) and p.Attribute == 0), None)
+        if pl is None:
+            sys.exit("Rekordbox playlist not found (smart playlists and folders are not supported)")
+        out = []
+        for song in sorted(pl.Songs, key=lambda s: s.TrackNo or 0):
+            c = song.Content
+            if c is not None:
+                out.append({"Name": c.Title or "", "Artist": c.ArtistName or "", "Location": c.FolderPath or ""})
+        return out
 
 
 # --------------------------------------------------------------------------
@@ -308,14 +289,9 @@ def existing_counts_as_set(text: Optional[str]) -> bool:
 
 def write_bpm(path: Path, text: str) -> None:
     """Set TBPM, keep every other frame, keep the tag's ID3v2 version."""
-    from mutagen.id3 import ID3, ID3NoHeaderError, TBPM
-    try:
-        tags = ID3(str(path))
-        version = tags.version[1] if tags.version[1] in (3, 4) else 3
-    except ID3NoHeaderError:
-        tags = ID3()
-        version = 3
-    tags.setall("TBPM", [TBPM(encoding=3 if version == 4 else 1, text=[text])])
+    from mutagen.id3 import TBPM
+    tags, version, enc = open_id3(path)
+    tags.setall("TBPM", [TBPM(encoding=enc, text=[text])])
     tags.save(str(path), v2_version=version)
 
 

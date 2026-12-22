@@ -12,6 +12,7 @@ from html.parser import HTMLParser
 
 import spotify_client as sp
 import track_match
+import net
 
 MAX_TRACKS = 300
 _NUM = re.compile(r"^\s*(?:#?\d{1,3}[.):\]]?|\[\d{1,2}:\d{2}(?::\d{2})?\]|\d{1,2}:\d{2}(?::\d{2})?)\s+")
@@ -155,7 +156,7 @@ def fetch(url: str) -> str:
         raise ValueError("Give a web address starting with http:// or https://")
     req = urllib.request.Request(url.strip(), headers={"User-Agent": "Mozilla/5.0 (Macintosh) DJTagTools", "Accept-Language": "de,en"})
     try:
-        with urllib.request.urlopen(req, timeout=20, context=sp._CTX) as r:
+        with urllib.request.urlopen(req, timeout=20, context=net.ssl_context()) as r:
             data = r.read(5_000_000)
             cs = r.headers.get_content_charset() or "utf-8"
     except urllib.error.HTTPError as e:

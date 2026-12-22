@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import re
-import ssl
 import threading
 import time
 import urllib.error
@@ -15,6 +14,7 @@ import urllib.parse
 import urllib.request
 
 import genre_clean
+import net
 
 API = "https://en.wikipedia.org/w/api.php"
 UA = "DJTagTools/1.0 (personal local tool; genre lookup)"   # generic on purpose: no personal details
@@ -94,21 +94,12 @@ def parse_genres(value: str) -> list[str]:
 
 # ------------------------------------------------------------------ the web requests
 
-def _ssl_context() -> ssl.SSLContext:
-    """python.org builds on macOS ship without CA certs; use certifi's bundle when present."""
-    try:
-        import certifi
-        return ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        return ssl.create_default_context()
-
-
 def _get(params: dict) -> dict:
     url = API + "?" + urllib.parse.urlencode({**params, "format": "json", "formatversion": "2"})
     with _lock:
         time.sleep(0.5)   # be gentle: a lookup is 3 to 5 requests
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=20, context=_ssl_context()) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=20, context=net.ssl_context()) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:
             raise RuntimeError("Wikipedia asks to slow down (too many requests). Try again in a minute." if e.code == 429 else f"Wikipedia answered HTTP {e.code}") from None

@@ -218,35 +218,28 @@ def year_tag(path) -> str:
     return _YTAG[key]
 
 
-def kbps(path) -> int:
-    """Bitrate of an MP3 in kbit/s (0 if unknown or not an MP3)."""
-    if not path or Path(path).suffix.lower() != ".mp3":
-        return 0
-    try:
-        from mutagen.mp3 import MP3
-        return round(MP3(path).info.bitrate / 1000)
-    except Exception:
-        return 0
-
-
-def media_info(path) -> tuple[str, float | None]:
-    """(file extension, playtime in seconds or None); cached because rows_json() runs on every poll."""
+def media_info(path) -> tuple[str, float | None, int]:
+    """(file extension, playtime in seconds or None, MP3 bitrate in kbit/s or 0); cached because rows_json() runs on every poll."""
     if not path:
-        return "", None
+        return "", None, 0
     p = Path(path)
+    ext = p.suffix.lower()
     try:
         key = (str(p), p.stat().st_mtime)
     except OSError:
-        return p.suffix.lower(), None
+        return ext, None, 0
     if key not in _MEDIA:
-        secs = None
+        secs, rate = None, 0
         try:
             import mutagen
             f = mutagen.File(str(p))
-            secs = float(f.info.length) if f is not None and f.info else None
+            if f is not None and f.info:
+                secs = float(f.info.length)
+                if ext == ".mp3":
+                    rate = round(f.info.bitrate / 1000)
         except Exception:
             pass
-        _MEDIA[key] = (p.suffix.lower(), secs)
+        _MEDIA[key] = (ext, secs, rate)
     return _MEDIA[key]
 
 
@@ -294,6 +287,14 @@ class Job:
             d["rows"] = self.rows_json()   # while running: the track list with a live status per analysis
         return d
 
+    def row_path(self, index: int) -> str | None:
+        """File path of one row (1-based), without building the whole table; None if there is no such row."""
+        if not 1 <= index <= len(self.entries):
+            return None
+        i = index - 1
+        known = (rows[i] for rows in (self.bpm_rows, self.genre_rows, self.year_rows, self.clean_rows) if i < len(rows))
+        return next((x.path for x in known), None) or bpm_tool.resolve_location(self.entries[i].get("Location", ""))
+
     def rows_json(self) -> list[dict]:
         out = []
         for i, e in enumerate(self.entries):
@@ -304,7 +305,7 @@ class Job:
             src = b if (b and b.match == "matched") else (g or y or b)
             row = {"index": i + 1, "artist": (src.artist if src else e.get("Artist", "")),
                    "title": (src.title if src else e.get("Name", "")),
-                   "path": next((x.path for x in (b, g, y, c) if x is not None), None) or bpm_tool.resolve_location(e.get("Location", ""))}
+                   "path": self.row_path(i + 1)}
             # live analysis status per kind: "waiting" (not started) or "working" (being looked up now); absent when done
             wait = {}
             for kind, want, obj in (("bpm", self.want_bpm, b), ("genre", self.want_genre, g), ("year", self.want_year, y), ("cleanup", self.want_cleanup, c)):
@@ -315,8 +316,7 @@ class Job:
                 row["pid"], row["rating"], row["gtag"], row["btag"] = e["PersistentID"], e.get("Rating", 0), e.get("Genre", ""), e.get("Bpm", 0)
             row["added"] = e.get("Added", "")
             row["quality"] = self.quality.get(i + 1)
-            row["kbps"] = kbps(row["path"])
-            row["ext"], row["seconds"] = media_info(row["path"])
+            row["ext"], row["seconds"], row["kbps"] = media_info(row["path"])
             if not self.want_year:   # no lookup: still show the year that is in the tag
                 row["ytag"] = year_tag(row["path"])
             if b and self.want_bpm:
@@ -518,7 +518,7 @@ def parse_selection(job: Job, sel: dict) -> dict:
             if fs:
                 out["cleanup"][idx] = fs
     except (TypeError, ValueError, IndexError, AttributeError) as e:
-        raise ValueError(str(e) or "invalid selection")
+        raise ValueError(str(e) or "invalid selection") from e
     return out
 
 
@@ -773,8 +773,8 @@ class Handler(BaseHTTPRequestHandler):
             job = JOBS.get(q.get("id", [""])[0])
             try:
                 idx = int(q.get("row", ["0"])[0])
-                path = job.rows_json()[idx - 1]["path"] if job and 1 <= idx <= len(job.entries) else None
-            except (ValueError, IndexError):
+                path = job.row_path(idx) if job else None
+            except ValueError:
                 path = None
             if not path or not path.lower().endswith(".mp3"):
                 return self._json(404, {"error": "no audio"})
@@ -784,8 +784,8 @@ class Handler(BaseHTTPRequestHandler):
             job = JOBS.get(q.get("id", [""])[0])
             try:
                 idx = int(q.get("row", ["0"])[0])
-                path = job.rows_json()[idx - 1]["path"] if job and 1 <= idx <= len(job.entries) else None
-            except (ValueError, IndexError):
+                path = job.row_path(idx) if job else None
+            except ValueError:
                 path = None
             if not path or not os.path.isfile(path):
                 return self._json(404, {"error": "no audio"})

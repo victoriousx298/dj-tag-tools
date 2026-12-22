@@ -149,12 +149,7 @@ const S = {job: null, rows: [], plan: {}, edits: {}, sel: new Set(), results: {}
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const ACTIONABLE = ["CONVERT", "RENAME", "TAGS"];
 function showError(m) { const b = $("error"); b.className = "err"; b.onclick = null; b.textContent = m; b.classList.toggle("hidden", !m); }
-async function api(path, body) {
-  let r;
-  try { r = await fetch(path, body === undefined ? {} : {method: "POST", headers: H, body: JSON.stringify(body)}); }
-  catch (e) { throw new Error("Lost the connection to DJ Tag Tools (is it still running in Terminal?). Nothing was written after that point; scan again to see the current state."); }
-  const j = await r.json().catch(() => ({error: "unexpected answer from the tool (see the Terminal window)"})); if (!r.ok) throw new Error(j.error || r.statusText); return j;
-}
+const api = (path, body) => UI.api(path, body, " Nothing was written after that point; scan again to see the current state.");
 
 fetch("/api/convert/config").then(r => r.json()).then(c => { $("path").value = c.default_folder; });
 

@@ -258,7 +258,7 @@ class WebUiTests(unittest.TestCase):
         self.assertEqual([x["id"] for x in ps.suggest(None, tree, "Future Bass")], ["A", "B"])   # no index: names only (A via its folder)
 
     def test_waveform_peaks(self):
-        import shutil, subprocess, tempfile, waveform
+        import subprocess, tempfile, waveform
         from pathlib import Path
         if not waveform.ct.FFMPEG:
             self.skipTest("ffmpeg not installed")

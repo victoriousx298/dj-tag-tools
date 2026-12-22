@@ -152,15 +152,12 @@
 <script src="/leaveguard.js"></script>
 <script src="/genrebox.js"></script>
 <script>
-const $ = id => document.getElementById(id), H = {"X-DJ-Tools": "1"};
+const $ = id => document.getElementById(id);
 let genres = [], groups = [], edits = {}, G = {}, applied = false;   // edits[name] = {to, del, byGroup}; G[key] = {best, checked:Set}
 const el = (t, a = {}, ...kids) => { const e = document.createElement(t); for (const k in a) k === "class" ? e.className = a[k] : e.setAttribute(k, a[k]); kids.forEach(x => e.append(x)); return e; };
 const err = m => $("err").textContent = m || "";
 const tracks = n => `${n} track${n === 1 ? "" : "s"}`;
-async function api(path, opt) {
-  let r; try { r = await fetch(path, opt); } catch (e) { throw new Error("Lost the connection to DJ Tag Tools (is it still running in Terminal?)."); }
-  const j = await r.json().catch(() => ({error: "unexpected answer from the tool"})); if (!r.ok) throw new Error(j.error); return j;
-}
+const api = UI.api;
 const names = () => genres.map(g => ({name: g.name, count: g.count}));
 $("scan").onclick = async () => {
   err(""); $("scan").disabled = true; $("scanNote").textContent = "Reading Music…";
@@ -254,7 +251,7 @@ $("clearAll").onclick = () => { for (const g in edits) edits[g] = {to: "", del: 
 $("preview").onclick = async () => {
   err("");
   try {
-    const j = await api("/api/genretool/preview", {method: "POST", headers: H, body: JSON.stringify({map: mapping()})});
+    const j = await api("/api/genretool/preview", {map: mapping()});
     $("pvRows").replaceChildren(...j.examples.map(x => el("tr", {}, el("td", {}, x.artist + " - " + x.name), el("td", {class: "old"}, x.old), el("td", {}, x.new))));
     $("pv").classList.remove("hidden");
     $("sum").textContent = `${j.changed} track${j.changed === 1 ? "" : "s"} would change` + (j.examples.length < j.changed ? ` (first ${j.examples.length} shown)` : "");
@@ -263,12 +260,12 @@ $("preview").onclick = async () => {
 async function doApply() {
   err("");
   try {
-    const body = JSON.stringify({map: mapping()});
-    const p = await api("/api/genretool/preview", {method: "POST", headers: H, body});
+    const body = {map: mapping()};
+    const p = await api("/api/genretool/preview", body);
     if (!p.changed) { err("Nothing would change."); return false; }
     if (!confirm(`Write new genres to ${p.changed} tracks in your Music library?\nThe old values are saved so "Undo last write" can restore them.`)) return false;
     $("apply").disabled = true;
-    const j = await api("/api/genretool/apply", {method: "POST", headers: H, body});
+    const j = await api("/api/genretool/apply", body);
     applied = true;
     $("done").textContent = `Done: ${j.changed} tracks updated` + (j.skipped ? `, ${j.skipped} skipped (changed in Music meanwhile)` : "") + `. Backup: ${j.backup}`;
     $("scan").click(); return true;
@@ -278,7 +275,7 @@ $("apply").onclick = () => doApply();
 $("undo").onclick = async () => {
   if (!confirm("Restore the genres from the last write?")) return;
   err("");
-  try { const j = await api("/api/genretool/undo", {method: "POST", headers: H, body: "{}"}); $("done").textContent = `Restored ${j.restored} tracks` + (j.skipped ? `, ${j.skipped} skipped` : ""); $("scan").click(); }
+  try { const j = await api("/api/genretool/undo", {}); $("done").textContent = `Restored ${j.restored} tracks` + (j.skipped ? `, ${j.skipped} skipped` : ""); $("scan").click(); }
   catch (e) { err(e.message); }
 };
 LeaveGuard.init({isDirty: () => !applied && Object.keys(edits).some(changed), apply: doApply});

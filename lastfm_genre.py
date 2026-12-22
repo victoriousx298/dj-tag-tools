@@ -7,13 +7,12 @@ from __future__ import annotations
 
 import json
 import os
-import ssl
 import urllib.parse
 import urllib.request
 from datetime import datetime
-from typing import Optional
 
 import settings
+import net
 
 API = "https://ws.audioscrobbler.com/2.0/"
 MIN_COUNT = 25
@@ -24,14 +23,6 @@ def api_key() -> str:
     return (os.environ.get("LASTFM_API_KEY") or str(settings.load().get("lastfm_key") or "")).strip()
 
 
-def _ctx() -> ssl.SSLContext:
-    try:
-        import certifi
-        return ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        return ssl.create_default_context()
-
-
 def _get(db, params: dict, ua: str) -> dict:
     url = API + "?" + urllib.parse.urlencode({**params, "format": "json"})
     db.execute("CREATE TABLE IF NOT EXISTS lastfm (url TEXT PRIMARY KEY, body TEXT, fetched TEXT)")
@@ -40,7 +31,7 @@ def _get(db, params: dict, ua: str) -> dict:
     if row:
         return json.loads(row[0])
     req = urllib.request.Request(url, headers={"User-Agent": ua})
-    with urllib.request.urlopen(req, timeout=20, context=_ctx()) as r:
+    with urllib.request.urlopen(req, timeout=20, context=net.ssl_context()) as r:
         body = r.read().decode("utf-8")
     db.execute("INSERT OR REPLACE INTO lastfm VALUES (?,?,?)", (key_free, body, datetime.now().isoformat()))
     db.commit()

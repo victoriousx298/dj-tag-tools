@@ -21,6 +21,7 @@ from typing import Optional
 import genre_suggest as genre_tool
 import rekordbox_bpm_sync as bpm_tool
 import tagio
+from id3util import open_id3
 
 
 @dataclass
@@ -67,19 +68,15 @@ def read_year(path: Path) -> tuple[Optional[str], Optional[str]]:
 
 def write_year(path: Path, year: Optional[int]) -> None:
     """Write `year`; None removes the year tag (only allowed for empty/1970)."""
-    from mutagen.id3 import ID3, ID3NoHeaderError, TDRC
-    try:
-        tags = ID3(str(path))
-        version = tags.version[1] if tags.version[1] in (3, 4) else 3
-    except ID3NoHeaderError:
-        tags, version = ID3(), 3
+    from mutagen.id3 import TDRC
+    tags, version, enc = open_id3(path)
     f = tags.get("TDRC")
     if year is None:
         if not f:
             return
         tags.delall("TDRC")
     else:
-        tags.setall("TDRC", [TDRC(encoding=3 if version == 4 else 1, text=[str(year)])])
+        tags.setall("TDRC", [TDRC(encoding=enc, text=[str(year)])])
     tags.save(str(path), v2_version=version)
 
 

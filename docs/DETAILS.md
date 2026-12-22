@@ -81,7 +81,7 @@ An existing `TBPM` of `0` or non-numeric text counts as "no BPM".
 python3 -m unittest discover -s tests
 ```
 
-Tests use synthetic MP3s in temp folders only.
+Tests use synthetic MP3s in temp folders only. For unused code and likely bugs: `pip install -r requirements-dev.txt`, then `ruff check`.
 
 ## Web interface
 

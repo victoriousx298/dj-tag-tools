@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import tempfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -20,29 +19,22 @@ def _iso(d) -> str:
 
 
 def rekordbox_histories(db_path: Path) -> list[dict]:
-    with tempfile.TemporaryDirectory(prefix="rbcopy_") as tmp:
-        db = bpm_tool._open_db_copy(db_path, tmp)
-        try:
-            out = []
-            for h in db.get_history().all():
-                if h.Attribute != 0:   # a year or month folder
+    with bpm_tool.rekordbox_db(db_path) as db:
+        out = []
+        for h in db.get_history().all():
+            if h.Attribute != 0:   # a year or month folder
+                continue
+            plays = []
+            for song in sorted(h.Songs, key=lambda s: s.TrackNo or 0):
+                c = song.Content
+                if c is None:
                     continue
-                plays = []
-                for song in sorted(h.Songs, key=lambda s: s.TrackNo or 0):
-                    c = song.Content
-                    if c is None:
-                        continue
-                    plays.append({"pos": len(plays) + 1, "at": _iso(song.created_at), "artist": c.ArtistName or "",
-                                  "title": c.Title or "", "seconds": c.Length or 0, "path": c.FolderPath or "",
-                                  "added": _iso(c.created_at)})
-                out.append({"id": str(h.UUID or h.ID), "source": "rekordbox", "name": h.Name or "",
-                            "created": _iso(h.created_at), "plays": plays})
-            return out
-        finally:
-            try:
-                db.close()
-            except Exception:
-                pass
+                plays.append({"pos": len(plays) + 1, "at": _iso(song.created_at), "artist": c.ArtistName or "",
+                              "title": c.Title or "", "seconds": c.Length or 0, "path": c.FolderPath or "",
+                              "added": _iso(c.created_at)})
+            out.append({"id": str(h.UUID or h.ID), "source": "rekordbox", "name": h.Name or "",
+                        "created": _iso(h.created_at), "plays": plays})
+        return out
 
 
 def traktor_folders() -> list[Path]:

@@ -14,7 +14,6 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
-LIBRARY_ID = ""  # "playlist id" meaning the whole library
 
 _JXA = r"""
 function run(argv) {

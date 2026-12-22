@@ -104,7 +104,6 @@ class SelectionTests(unittest.TestCase):
 
     def test_existing_genre_can_be_edited_and_roundtrips_commas(self):
         import genre_suggest as g
-        from mutagen.id3 import TCON
         with tempfile.TemporaryDirectory() as d:
             j = self.job(d); j.genre_rows[0].existing = "Rock"; j.genre_rows[0].action = "KEPT"
             self.assertEqual(webui.parse_selection(j, {"genre": {"1": ["Rock", "Pop"]}})["genre"], {1: ["Rock", "Pop"]})

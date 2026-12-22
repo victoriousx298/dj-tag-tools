@@ -1027,16 +1027,6 @@ function bpmCell(r, locked) {
   return out;
 }
 
-function simpleCell(r, kind, locked, valueOf, set, extra) {
-  const x = r[kind], out = el("div"), writable = kind === "bpm" ? x.action === "UPDATE" : x.action === "WRITE";
-  if (writable || x.result) {
-    const c = el("input", {type: "checkbox", checked: set.has(r.index) || !!x.result, disabled: locked});
-    c.onchange = () => { c.checked ? set.add(r.index) : set.delete(r.index); updateApply(); };
-    put(out, c, " ", el("b", {}, valueOf(x)), el("span", {class: "muted"}, extra(x)), " ", resultBadge(x.result));
-  } else put(out, el("span", {class: "skip"}, valueOf(x) || "–"), " ", el("span", {class: "muted"}, x.detail));
-  return out;
-}
-
 function genreCell(r, locked) {
   const g = r.genre, out = el("div");
   if (g.result) {

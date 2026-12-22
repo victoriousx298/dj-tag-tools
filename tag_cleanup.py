@@ -25,6 +25,7 @@ from typing import Optional
 
 import rekordbox_bpm_sync as bpm_tool
 import tagio
+from id3util import open_id3
 
 FIELDS = {"artist": "TPE1", "title": "TIT2", "album": "TALB"}
 
@@ -117,15 +118,11 @@ def read_fields(path: Path) -> tuple[dict[str, str], Optional[str]]:
 
 
 def write_fields(path: Path, values: dict[str, str]) -> None:
-    from mutagen.id3 import ID3, ID3NoHeaderError, TALB, TIT2, TPE1
+    from mutagen.id3 import TALB, TIT2, TPE1
     cls = {"artist": TPE1, "title": TIT2, "album": TALB}
-    try:
-        tags = ID3(str(path))
-        version = tags.version[1] if tags.version[1] in (3, 4) else 3
-    except ID3NoHeaderError:
-        tags, version = ID3(), 3
+    tags, version, enc = open_id3(path)
     for f, v in values.items():
-        tags.setall(FIELDS[f], [cls[f](encoding=3 if version == 4 else 1, text=[v])])
+        tags.setall(FIELDS[f], [cls[f](encoding=enc, text=[v])])
     tags.save(str(path), v2_version=version)
 
 

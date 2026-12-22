@@ -61,12 +61,7 @@ const $ = id => document.getElementById(id), esc = UI.esc;
 let S = null, tab = "gigs", openGig = null, filter = "";
 const picks = {};   // pending block key -> {event, ticked, title, date}
 
-async function api(path, body) {
-  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"X-DJ-Tools": "1"}, body: JSON.stringify(body)});
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error || r.statusText);
-  return j;
-}
+const api = UI.api;
 function fail(e) { $("error").textContent = e.message || e; $("error").classList.remove("hidden"); }
 function clearError() { $("error").classList.add("hidden"); }
 

@@ -45,7 +45,7 @@ class AutoWikipedia(unittest.TestCase):
 
     def run_plan(self, existing):
         with tempfile.TemporaryDirectory() as d:
-            e = entry(d); f = Path(e["Location"].replace("file://localhost", ""))
+            e = entry(d)
             with mock.patch.object(g, "read_genre", return_value=(existing, None)), \
                     mock.patch("wikipedia_genre.lookup", return_value={"source": "song", "genres": ["Pop"], "page": "P", "url": "u"}) as w:
                 return g.plan([e], self.MB())[0], w

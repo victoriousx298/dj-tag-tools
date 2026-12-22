@@ -2,7 +2,7 @@ import sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import genre_suggest as g
-from mutagen.id3 import ID3, TIT2, TCON
+from mutagen.id3 import ID3, TIT2
 
 FAKE_MP3 = b"\xff\xfb\x90\x00" + b"\x00" * 400
 

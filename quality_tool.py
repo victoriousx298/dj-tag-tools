@@ -27,12 +27,6 @@ def ffmpeg_path() -> Optional[str]:
     return shutil.which("ffmpeg") or next((p for p in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg") if Path(p).is_file()), None)
 
 
-def cutoff_hz(samples: np.ndarray) -> Optional[float]:
-    """Highest frequency (Hz) that still carries signal, from one channel of float samples at RATE."""
-    found = measure(samples)
-    return found[0] if found else None
-
-
 def _buried_edge(db: np.ndarray, freqs: np.ndarray) -> Optional[float]:
     """A lowpass that later noise filled up again: a step down into a FLAT noise band (too small for a cliff)."""
     kHz = int(1000 / (freqs[1] - freqs[0]))

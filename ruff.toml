@@ -1,0 +1,4 @@
+# `ruff check` finds unused code and likely bugs
+[lint]
+select = ["F", "B", "E9"]
+ignore = ["B905"]   # zip() without strict=

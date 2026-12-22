@@ -94,6 +94,17 @@
     });
   }
 
-  window.UI = { toast, badge, shortcuts: k => { keys = k; }, openShortcuts: () => sheet(true), remember, esc };
+  // one request to the tool's own server: GET without a body, POST with one; throws with a readable message
+  const api = async (path, body, lostNote) => {
+    let r;
+    try {
+      r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"X-DJ-Tools": "1", "Content-Type": "application/json"}, body: JSON.stringify(body)});
+    } catch (e) { throw new Error("Lost the connection to DJ Tag Tools (is it still running in Terminal?)." + (lostNote || "")); }
+    const j = await r.json().catch(() => ({error: "unexpected answer from the tool (see the Terminal window)"}));
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return j;
+  };
+
+  window.UI = { api, toast, badge, shortcuts: k => { keys = k; }, openShortcuts: () => sheet(true), remember, esc };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", nav); else nav();
 })();

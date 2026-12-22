@@ -16,7 +16,6 @@ import json
 import os
 import re
 import sqlite3
-import ssl
 import sys
 import time
 import unicodedata
@@ -30,6 +29,8 @@ from typing import Optional
 
 import lastfm_genre
 import rekordbox_bpm_sync as bpm_tool
+import net
+from id3util import open_id3
 
 MAX_GENRES = 5
 MB = "https://musicbrainz.org/ws/2"
@@ -97,25 +98,6 @@ def pretty_genre(name: str) -> str:
 # MusicBrainz client with on-disk cache
 # --------------------------------------------------------------------------
 
-_SSL: Optional[ssl.SSLContext] = None
-
-
-def _ssl_context() -> ssl.SSLContext:
-    """python.org builds on macOS ship without CA certs; use certifi's bundle when present (built once)."""
-    global _SSL
-    if _SSL is None:
-        _SSL = _make_ssl_context()
-    return _SSL
-
-
-def _make_ssl_context() -> ssl.SSLContext:
-    try:
-        import certifi
-        return ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        return ssl.create_default_context()
-
-
 class MusicBrainz:
     def __init__(self, cache_path: Path, contact: str = "", verbose: bool = False):
         self.db = sqlite3.connect(str(cache_path))
@@ -134,7 +116,7 @@ class MusicBrainz:
         u = urllib.parse.urlsplit(url)
         for attempt in (0, 1):
             if self._conn is None:
-                self._conn = http.client.HTTPSConnection(u.netloc, timeout=30, context=_ssl_context())
+                self._conn = http.client.HTTPSConnection(u.netloc, timeout=30, context=net.ssl_context())
             try:
                 self._conn.request("GET", u.path + "?" + u.query, headers={"User-Agent": self.ua, "Accept": "application/json"})
                 resp = self._conn.getresponse()
@@ -330,13 +312,9 @@ def read_genre(path: Path) -> tuple[Optional[str], Optional[str]]:
 
 def write_genre(path: Path, text: str) -> None:
     """Set TCON only; keep all other frames and the ID3v2 version."""
-    from mutagen.id3 import ID3, ID3NoHeaderError, TCON
-    try:
-        tags = ID3(str(path))
-        version = tags.version[1] if tags.version[1] in (3, 4) else 3
-    except ID3NoHeaderError:
-        tags, version = ID3(), 3
-    tags.setall("TCON", [TCON(encoding=3 if version == 4 else 1, text=[text])])
+    from mutagen.id3 import TCON
+    tags, version, enc = open_id3(path)
+    tags.setall("TCON", [TCON(encoding=enc, text=[text])])
     tags.save(str(path), v2_version=version)
 
 
@@ -426,10 +404,6 @@ def plan(entries: list[dict], mb: MusicBrainz, progress=None, out: list | None =
     return rows
 
 
-def clip(s: str, n: int) -> str:
-    return s if len(s) <= n else s[: n - 1] + "…"
-
-
 def print_results(rows: list[Row], verbose: bool) -> None:
     print(f"Playlist entries             : {len(rows)}")
     print(f"Genre tag already set        : {sum(1 for r in rows if r.existing)}")
@@ -446,8 +420,8 @@ def print_results(rows: list[Row], verbose: bool) -> None:
         if maybe:
             sug += (" | maybe: " if r.chosen else "maybe: ") + ", ".join(f"{pretty_genre(s.genre)} (M{s.votes})" for s in maybe)
         act = r.action + (f" - {r.detail}" if r.detail else "")
-        print(f"{r.index:>3}  {clip(r.artist,20):<20} {clip(r.title,28):<28} {clip(r.existing or '-',12):<12} "
-              f"{clip(sug,76):<76} {act}")
+        print(f"{r.index:>3}  {bpm_tool.clip(r.artist,20):<20} {bpm_tool.clip(r.title,28):<28} {bpm_tool.clip(r.existing or '-',12):<12} "
+              f"{bpm_tool.clip(sug,76):<76} {act}")
         if verbose:
             low = [s for s in r.suggestions if s.confidence == "low"]
             if low:
@@ -468,7 +442,6 @@ def write_report(rows: list[Row], path: Path) -> None:
 
 
 def apply_writes(rows: list[Row], backup_dir: Optional[Path]) -> tuple[int, int]:
-    import shutil
     todo = [r for r in rows if r.action == "WRITE"]
     if not todo:
         print("\nNothing to write.")

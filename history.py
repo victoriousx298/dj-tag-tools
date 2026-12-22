@@ -13,6 +13,7 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from id3util import open_id3
 
 ROOT = Path(__file__).resolve().parent / "history"
 KEEP = 50   # newest writes kept
@@ -44,17 +45,13 @@ def changed(before: Optional[dict], path, frames) -> bool:
 
 
 def _restore(path: str, values: dict) -> None:
-    from mutagen.id3 import ID3, ID3NoHeaderError, Frames
-    try:
-        tags = ID3(path)
-        version = tags.version[1] if tags.version[1] in (3, 4) else 3
-    except ID3NoHeaderError:
-        tags, version = ID3(), 3
+    from mutagen.id3 import Frames
+    tags, version, enc = open_id3(path)
     for name, texts in values.items():
         if texts is None:
             tags.delall(name)
         else:
-            tags.setall(name, [Frames[name](encoding=3 if version == 4 else 1, text=texts)])
+            tags.setall(name, [Frames[name](encoding=enc, text=texts)])
     tags.save(path, v2_version=version)
 
 
