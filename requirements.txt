@@ -1,5 +1,8 @@
-mutagen>=1.47,<2
-pyrekordbox>=0.4.4,<0.6      # only needed to read master.db (not for --xml)
-sqlcipher3-wheels>=0.5,<0.6  # SQLCipher bindings used by pyrekordbox
-certifi
-send2trash>=1.8,<3
+# Exact versions. The markers keep the launcher working on the older Python that ships with macOS.
+mutagen==1.48.1; python_version >= "3.10"
+mutagen==1.47.0; python_version < "3.10"
+pyrekordbox==0.5.0; python_version >= "3.11"      # only needed to read master.db (not for --xml)
+pyrekordbox==0.4.4; python_version < "3.11"
+sqlcipher3-wheels==0.5.7  # SQLCipher bindings used by pyrekordbox
+certifi==2026.11.20
+send2trash==1.8.3
